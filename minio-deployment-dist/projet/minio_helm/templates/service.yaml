@@ -1,0 +1,49 @@
+# Headless service for StatefulSet pod discovery (MOST IMPORTANT)
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio  # This name must match the serviceName in StatefulSet
+  namespace: minio
+spec:
+  clusterIP: None  # This makes it headless - REQUIRED for StatefulSet
+  selector:
+    app: minio
+  ports:
+    - name: api
+      port: 9000
+      targetPort: 9000
+    - name: console
+      port: 9001
+      targetPort: 9001
+---
+# Regular service for external access to API
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-api
+  namespace: minio
+spec:
+  type: NodePort
+  selector:
+    app: minio
+  ports:
+    - name: api
+      port: 9000
+      targetPort: 9000
+      nodePort: 32002
+---
+# Regular service for external access to console
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-console
+  namespace: minio 
+spec:
+  type: NodePort
+  selector:
+    app: minio
+  ports:
+    - name: console
+      port: 9001
+      targetPort: 9001
+      nodePort: 32003
