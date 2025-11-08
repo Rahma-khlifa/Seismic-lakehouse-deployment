@@ -1,0 +1,45 @@
+- name: Créer le namespace MinIO
+  hosts: controlplane
+  become: yes
+  tasks:
+    - name: Create directory for k8s resources on remote host
+      file:
+        path: /home/vagrant/k8s_resources
+        state: directory
+        mode: '0755'
+
+    - name: Copy namespace.yaml to remote host
+      copy:
+        src: "{{ playbook_dir }}/namespace.yaml"
+        dest: /home/vagrant/k8s_resources/namespace.yaml
+        mode: '0644'
+
+    - name: Copy pv_minio.yaml to remote host
+      copy:
+        src: "{{ playbook_dir }}/pv_minio.yaml"
+        dest: /home/vagrant/k8s_resources/pv_minio.yaml
+        mode: '0644'
+
+    - name: Copy pvc_minio.yaml to remote host
+      copy:
+        src: "{{ playbook_dir }}/pvc_minio.yaml"
+        dest: /home/vagrant/k8s_resources/pvc_minio.yaml
+        mode: '0644'
+
+    - name: Copy jenkins-rbac.yaml to remote host
+      copy:
+        src: "{{ playbook_dir }}/jenkins-rbac.yaml"
+        dest: /home/vagrant/k8s_resources/jenkins-rbac.yaml
+        mode: '0644'
+
+    - name: Créer le namespace MinIO
+      command: kubectl apply -f /home/vagrant/k8s_resources/namespace.yaml
+
+    - name: Créer le PersistentVolume
+      command: kubectl apply -f /home/vagrant/k8s_resources/pv_minio.yaml
+
+    - name: Créer le PersistentVolumeClaim
+      command: kubectl apply -f /home/vagrant/k8s_resources/pvc_minio.yaml
+
+    - name: Créer le rbc
+      command: kubectl apply -f /home/vagrant/k8s_resources/jenkins-rbac.yaml
