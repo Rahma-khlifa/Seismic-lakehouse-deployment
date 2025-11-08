@@ -1,0 +1,5 @@
+apiVersion: v2
+name: minio-custom
+description: Chart Helm personnalisé pour MinIO
+version: 0.1.0
+appVersion: "RELEASE.2023-10-25T06-33-25Z"
