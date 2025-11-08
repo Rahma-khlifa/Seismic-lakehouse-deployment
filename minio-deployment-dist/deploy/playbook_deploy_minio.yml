@@ -1,0 +1,44 @@
+---
+- name: Déploiement complet de MinIO Distributed
+  hosts: controlplane
+  become: yes
+  vars:
+    k8s_dir: "{{ playbook_dir | dirname }}/../k8s_resources"
+    helm_chart_dir: "/var/jenkins_home/workspace/deploy-minio-dist/minio-deployment-dist/projet/minio_helm"
+    target_namespace: "minio"
+    kubeconfig: "/etc/kubernetes/admin.conf"
+
+  tasks:
+    # 1. Vérification de Helm (sur localhost/Jenkins)
+    - name: Vérifier l'installation de Helm
+      command: helm version --short
+      register: helm_check
+      changed_when: false
+      delegate_to: localhost
+      failed_when: helm_check.rc != 0
+
+    # 2. Vérification des prérequis pour le mode distribué
+    - name: Vérifier la configuration du mode distribué
+      debug:
+        msg: |
+          🔧 Configuration MinIO Distributed:
+          - Minimum 4 replicas requises
+          - Stockage persistant par pod
+          - Service discovery via StatefulSet
+
+    # 4. Déploiement direct depuis le chart source
+    - name: Déployer MinIO Distributed avec Helm
+      command: |
+        helm upgrade --install minio {{ helm_chart_dir }} \
+        --namespace {{ target_namespace }} \
+        --create-namespace \
+        --values {{ helm_chart_dir }}/values.yaml \
+        --wait --timeout=600s
+      args:
+        chdir: "{{ helm_chart_dir | dirname }}"
+      register: helm_result
+      delegate_to: localhost
+      environment:
+        KUBECONFIG: "/var/jenkins_home/.kube/config"
+
+    
