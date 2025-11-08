@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-minio-0
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce  # Changed from ReadWriteMany
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/minio-data-0
+  storageClassName: nfs-minio
+  persistentVolumeReclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-minio-1
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/minio-data-1
+  storageClassName: nfs-minio
+  persistentVolumeReclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-minio-2
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/minio-data-2
+  storageClassName: nfs-minio
+  persistentVolumeReclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-minio-3
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/minio-data-3
+  storageClassName: nfs-minio
+  persistentVolumeReclaimPolicy: Retain
