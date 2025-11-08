@@ -1,0 +1,42 @@
+replicas: 4  # Must be even number >= 4 for distributed mode
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: nfs-minio
+  accessMode: ReadWriteOnce
+
+resources:
+  limits:
+    cpu: "300m"
+    memory: "400Mi"
+  requests:
+    cpu: "150m"
+    memory: "200Mi"
+
+service:
+  type: NodePort
+  ports:
+    api: 9000
+    console: 9001
+  nodePorts:
+    api: 32002
+    console: 32003
+
+securityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 100
+      podAffinityTerm:
+        labelSelector:
+          matchExpressions:
+          - key: app
+            operator: In
+            values:
+            - minio
+        topologyKey: kubernetes.io/hostname
