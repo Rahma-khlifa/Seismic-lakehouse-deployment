@@ -1,20 +1,20 @@
 ---
-- name: Déploiement complet de Apache Airflow (sans Helm)
+- name: Déploiement complet de Apache Airflow
   hosts: controlplane
   become: yes
   vars:
     remote_manifests_dir: "/home/vagrant/k8s_resources_airflow"
     target_namespace: "airflow"
     kubeconfig: "/etc/kubernetes/admin.conf"
-    
+
   tasks:
-    - name: Vérifier la configuration du déploiement Airflow
+    - name: Vérifier la configuration Airflow
       debug:
         msg: |
           🔧 Configuration Apache Airflow:
-          - Namespace: {{ target_namespace }}
-          - Déploiement natif Kubernetes (sans Helm)
-          - Composants: Webserver, Scheduler, Workers
+          - Image: apache/airflow:2.9.0
+          - Stockage persistant via PVC
+          - Web UI accessible via NodePort
 
     - name: Créer le répertoire pour les manifests sur l'hôte distant
       file:
@@ -22,193 +22,44 @@
         state: directory
         mode: '0755'
 
-    # Copie des manifests Kubernetes
-    - name: Copier le namespace Airflow vers l'hôte distant
-      copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/namespace.yaml"
-        dest: "{{ remote_manifests_dir }}/namespace.yaml"
-        mode: '0644'
-      when: namespace_file_exists | default(true)
-
-    - name: Copier les secrets Airflow vers l'hôte distant
-      copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/secret.yaml"
-        dest: "{{ remote_manifests_dir }}/secret.yaml"
-        mode: '0644'
-
-    - name: Copier les ConfigMaps Airflow vers l'hôte distant
-      copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/configmap.yaml"
-        dest: "{{ remote_manifests_dir }}/configmap.yaml"
-        mode: '0644'
-
-    - name: Copier les PersistentVolumeClaims vers l'hôte distant
-      copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/pvc.yaml"
-        dest: "{{ remote_manifests_dir }}/pvc.yaml"
-        mode: '0644'
-      when: pvc_file_exists | default(true)
-
-    - name: Copier les services Airflow vers l'hôte distant
+    - name: Copier le service Airflow vers l'hôte distant
       copy:
         src: "{{ playbook_dir }}/../projet/airflow_helm/templates/service.yaml"
         dest: "{{ remote_manifests_dir }}/service.yaml"
         mode: '0644'
 
-    - name: Copier le déploiement PostgreSQL vers l'hôte distant
+    - name: Copier le Deployment Airflow vers l'hôte distant
       copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/postgres-deployment.yaml"
-        dest: "{{ remote_manifests_dir }}/postgres-deployment.yaml"
-        mode: '0644'
-      when: postgres_file_exists | default(true)
-
-    - name: Copier le déploiement Redis vers l'hôte distant
-      copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/redis-deployment.yaml"
-        dest: "{{ remote_manifests_dir }}/redis-deployment.yaml"
-        mode: '0644'
-      when: redis_file_exists | default(true)
-
-    - name: Copier le déploiement Airflow Webserver vers l'hôte distant
-      copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/webserver-deployment.yaml"
-        dest: "{{ remote_manifests_dir }}/webserver-deployment.yaml"
+        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/deployment.yaml"
+        dest: "{{ remote_manifests_dir }}/deployment.yaml"
         mode: '0644'
 
-    - name: Copier le déploiement Airflow Scheduler vers l'hôte distant
-      copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/scheduler-deployment.yaml"
-        dest: "{{ remote_manifests_dir }}/scheduler-deployment.yaml"
-        mode: '0644'
-
-    - name: Copier le déploiement Airflow Worker vers l'hôte distant
-      copy:
-        src: "{{ playbook_dir }}/../projet/airflow_helm/templates/worker-deployment.yaml"
-        dest: "{{ remote_manifests_dir }}/worker-deployment.yaml"
-        mode: '0644'
-      when: worker_file_exists | default(true)
-
-    # Application des manifests dans l'ordre correct
-    - name: Créer le namespace Airflow
-      command: kubectl apply -f {{ remote_manifests_dir }}/namespace.yaml
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      when: namespace_file_exists | default(true)
-      ignore_errors: yes
-
-    - name: Appliquer les secrets Airflow
-      command: kubectl apply -f {{ remote_manifests_dir }}/secret.yaml -n {{ target_namespace }}
+    - name: Appliquer le service Airflow
+      command: kubectl apply -f {{ remote_manifests_dir }}/service.yaml
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
-    - name: Appliquer les ConfigMaps Airflow
-      command: kubectl apply -f {{ remote_manifests_dir }}/configmap.yaml -n {{ target_namespace }}
+    - name: Appliquer le Deployment Airflow
+      command: kubectl apply -f {{ remote_manifests_dir }}/deployment.yaml
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
-    - name: Appliquer les PersistentVolumeClaims
-      command: kubectl apply -f {{ remote_manifests_dir }}/pvc.yaml -n {{ target_namespace }}
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      when: pvc_file_exists | default(true)
-
-    - name: Appliquer les services Airflow
-      command: kubectl apply -f {{ remote_manifests_dir }}/service.yaml -n {{ target_namespace }}
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-
-    # Déploiement des dépendances (PostgreSQL, Redis)
-    - name: Déployer PostgreSQL
-      command: kubectl apply -f {{ remote_manifests_dir }}/postgres-deployment.yaml -n {{ target_namespace }}
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      when: postgres_file_exists | default(true)
-
-    - name: Attendre que PostgreSQL soit prêt
-      command: kubectl wait --for=condition=ready pod -l app=postgres -n {{ target_namespace }} --timeout=300s
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      when: postgres_file_exists | default(true)
-      ignore_errors: yes
-
-    - name: Déployer Redis
-      command: kubectl apply -f {{ remote_manifests_dir }}/redis-deployment.yaml -n {{ target_namespace }}
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      when: redis_file_exists | default(true)
-
-    - name: Attendre que Redis soit prêt
-      command: kubectl wait --for=condition=ready pod -l app=redis -n {{ target_namespace }} --timeout=300s
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      when: redis_file_exists | default(true)
-      ignore_errors: yes
-
-    # Déploiement des composants Airflow
-    - name: Déployer Airflow Scheduler
-      command: kubectl apply -f {{ remote_manifests_dir }}/scheduler-deployment.yaml -n {{ target_namespace }}
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-
-    - name: Déployer Airflow Webserver
-      command: kubectl apply -f {{ remote_manifests_dir }}/webserver-deployment.yaml -n {{ target_namespace }}
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-
-    - name: Déployer Airflow Worker
-      command: kubectl apply -f {{ remote_manifests_dir }}/worker-deployment.yaml -n {{ target_namespace }}
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      when: worker_file_exists | default(true)
-
-    # Vérification du déploiement
-    - name: Attendre le rollout du Scheduler
-      command: kubectl rollout status deployment/airflow-scheduler -n {{ target_namespace }} --timeout=600s
-      register: scheduler_status
+    - name: Attendre le rollout du Deployment airflow
+      command: kubectl rollout status deployment/airflow -n {{ target_namespace }} --timeout=600s
+      register: rollout_status
       retries: 6
       delay: 10
-      until: scheduler_status.rc == 0
+      until: rollout_status.rc == 0
       changed_when: false
-      failed_when: scheduler_status.rc != 0
+      failed_when: rollout_status.rc != 0
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
-
-    - name: Attendre le rollout du Webserver
-      command: kubectl rollout status deployment/airflow-webserver -n {{ target_namespace }} --timeout=600s
-      register: webserver_status
-      retries: 6
-      delay: 10
-      until: webserver_status.rc == 0
-      changed_when: false
-      failed_when: webserver_status.rc != 0
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-
-    - name: Vérifier l'état des pods Airflow
-      command: kubectl get pods -n {{ target_namespace }}
-      register: pods_status
-      changed_when: false
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-
-    - name: Obtenir l'URL du service Airflow
-      command: kubectl get svc airflow-webserver -n {{ target_namespace }} -o jsonpath='{.spec.ports[0].nodePort}'
-      register: airflow_nodeport
-      changed_when: false
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      ignore_errors: yes
 
     - name: Afficher le résultat du déploiement
       debug:
         msg: |
-          ✅ Déploiement Apache Airflow terminé (sans Helm)
-          📦 Namespace: {{ target_namespace }}
-          🔧 Composants déployés:
-             - Scheduler: {{ scheduler_status.stdout | default('En cours') }}
-             - Webserver: {{ webserver_status.stdout | default('En cours') }}
-             - Workers: {{ 'Déployés' if worker_file_exists | default(true) else 'Non configurés' }}
-          🌐 Accès Web UI: http://<NodeIP>:{{ airflow_nodeport.stdout | default('30092') }}
-          
-          📊 État des pods:
-          {{ pods_status.stdout_lines | join('\n          ') }}
+          ✅ Déploiement Apache Airflow terminé
+          Namespace: {{ target_namespace }}
+          Accès Web UI : http://<NodeIP>:30099
+          Username: admin
+          Password: admin
