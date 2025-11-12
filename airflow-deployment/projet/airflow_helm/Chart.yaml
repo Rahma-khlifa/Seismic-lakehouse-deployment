@@ -1,0 +1,5 @@
+apiVersion: v2
+name: airflow-custom
+description: Chart Helm personnalisé pour Apache Airflow standalone
+version: 0.1.0
+appVersion: "2.9.0"

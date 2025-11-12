@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow
+  namespace: airflow
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: airflow
+  template:
+    metadata:
+      labels:
+        app: airflow
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/worker: "worker"
+      containers:
+        - name: airflow
+          image: apache/airflow:2.9.0
+          ports:
+            - containerPort: 8080
+              name: web
+          volumeMounts:
+            - name: airflow-pvc
+              mountPath: /opt/airflow
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              rm -f /opt/airflow/airflow-webserver.pid && \
+              airflow db upgrade && \
+              airflow users create \
+                --username admin \
+                --password admin \
+                --firstname admin \
+                --lastname admin \
+                --role Admin \
+                --email admin@example.com && \
+              airflow scheduler &
+              airflow webserver
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: airflow-pvc
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim }}
+#

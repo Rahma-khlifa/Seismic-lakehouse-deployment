@@ -1,0 +1,33 @@
+- name: Créer les ressources Kubernetes pour airflow (Hive Metastore)
+  hosts: controlplane
+  become: yes
+  tasks:
+    - name: Create directory for k8s airflow resources on remote host
+      file:
+        path: /home/vagrant/k8s_resources_airflow
+        state: directory
+        mode: '0755'
+
+    - name: Copy namespace.yaml
+      copy:
+        src: "{{ playbook_dir }}/namespace.yaml"
+        dest: /home/vagrant/k8s_resources_airflow/namespace.yaml
+
+    - name: Copy pv_airflow.yaml
+      copy:
+        src: "{{ playbook_dir }}/pv_airflow.yaml"
+        dest: /home/vagrant/k8s_resources_airflow/pv_airflow.yaml
+
+    - name: Copy pvc_airflow.yaml
+      copy:
+        src: "{{ playbook_dir }}/pvc_airflow.yaml"
+        dest: /home/vagrant/k8s_resources_airflow/pvc_airflow.yaml
+
+    - name: Apply namespace
+      command: kubectl apply -f /home/vagrant/k8s_resources_airflow/namespace.yaml
+
+    - name: Apply PersistentVolume
+      command: kubectl apply -f /home/vagrant/k8s_resources_airflow/pv_airflow.yaml
+
+    - name: Apply PersistentVolumeClaim
+      command: kubectl apply -f /home/vagrant/k8s_resources_airflow/pvc_airflow.yaml

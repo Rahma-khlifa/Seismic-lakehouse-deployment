@@ -1,0 +1,53 @@
+---
+
+- name: Déploiement complet de Apache Airflow
+  hosts: controlplane
+  become: yes
+  vars:
+    k8s_dir: "{{ playbook_dir | dirname }}/../k8s_resources_airflow"
+    helm_chart_dir: "/var/jenkins_home/workspace/deploy-airflow/airflow-deployment/projet/airflow_helm"
+    target_namespace: "airflow"
+    kubeconfig: "/etc/kubernetes/admin.conf"
+
+  tasks:
+    # 1. Vérification de Helm (sur localhost/Jenkins)
+    - name: Vérifier l'installation de Helm
+      command: helm version --short
+      register: helm_check
+      changed_when: false
+      delegate_to: localhost
+      failed_when: helm_check.rc != 0
+
+    # 2. Déploiement Airflow via Helm Chart
+    - name: Déployer Airflow avec Helm
+      command: >
+        helm upgrade --install airflow {{ helm_chart_dir }} 
+        --namespace {{ target_namespace }} 
+        --create-namespace 
+        --values {{ helm_chart_dir }}/values.yaml
+      args:
+        chdir: "{{ helm_chart_dir | dirname }}"
+      register: helm_result
+      delegate_to: localhost
+      environment:
+        KUBECONFIG: "/var/jenkins_home/.kube/config"
+
+    # 3. Vérification du déploiement
+    - name: Vérifier l'état des pods Airflow
+      command: >
+        kubectl get pods -n {{ target_namespace }} 
+        --kubeconfig {{ kubeconfig }} 
+        -o jsonpath='{.items[*].status.phase}'
+      register: pod_status
+      until: "'Running' in pod_status.stdout"
+      retries: 10
+      delay: 15
+      changed_when: false
+
+    - name: Afficher le résultat du déploiement
+      debug:
+        msg: |
+          ✅ Déploiement Apache Airflow terminé
+          Namespace: {{ target_namespace }}
+          État des pods: {{ pod_status.stdout }}
+          Accès Web UI : http://<NodeIP>:30092

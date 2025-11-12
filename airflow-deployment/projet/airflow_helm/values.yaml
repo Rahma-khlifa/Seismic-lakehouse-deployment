@@ -1,0 +1,20 @@
+replicas: 1  # Airflow standalone (webserver + scheduler dans le même pod pour simplifier)
+
+persistence:
+  enabled: true
+  existingClaim: pvc-airflow  # Nom du PVC existant
+
+resources:
+  limits:
+    cpu: "800m"
+    memory: "3Gi"
+  requests:
+    cpu: "350m"
+    memory: "1.5Gi"
+
+service:
+  type: NodePort
+  ports:
+    web: 8080
+  nodePorts:
+    web: 30099  
