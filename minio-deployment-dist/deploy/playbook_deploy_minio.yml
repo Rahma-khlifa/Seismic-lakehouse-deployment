@@ -3,21 +3,10 @@
   hosts: controlplane
   become: yes
   vars:
-    k8s_dir: "{{ playbook_dir | dirname }}/../k8s_resources"
-    helm_chart_dir: "/var/jenkins_home/workspace/deploy-minio-dist/minio-deployment-dist/projet/minio_helm"
+    remote_manifests_dir: "/home/vagrant/k8s_resources"
     target_namespace: "minio"
     kubeconfig: "/etc/kubernetes/admin.conf"
-
   tasks:
-    # 1. Vérification de Helm (sur localhost/Jenkins)
-    - name: Vérifier l'installation de Helm
-      command: helm version --short
-      register: helm_check
-      changed_when: false
-      delegate_to: localhost
-      failed_when: helm_check.rc != 0
-
-    # 2. Vérification des prérequis pour le mode distribué
     - name: Vérifier la configuration du mode distribué
       debug:
         msg: |
@@ -26,19 +15,54 @@
           - Stockage persistant par pod
           - Service discovery via StatefulSet
 
-    # 4. Déploiement direct depuis le chart source
-    - name: Déployer MinIO Distributed avec Helm
-      command: |
-        helm upgrade --install minio {{ helm_chart_dir }} \
-        --namespace {{ target_namespace }} \
-        --create-namespace \
-        --values {{ helm_chart_dir }}/values.yaml \
-        --wait --timeout=600s
-      args:
-        chdir: "{{ helm_chart_dir | dirname }}"
-      register: helm_result
-      delegate_to: localhost
+    - name: Créer le répertoire pour les manifests sur l'hôte distant
+      file:
+        path: "{{ remote_manifests_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Copier le secret MinIO vers l'hôte distant
+      copy:
+        src: "{{ playbook_dir }}/../projet/minio_helm/templates/secret.yaml"
+        dest: "{{ remote_manifests_dir }}/secret.yaml"
+        mode: '0644'
+
+    - name: Copier les services MinIO vers l'hôte distant
+      copy:
+        src: "{{ playbook_dir }}/../projet/minio_helm/templates/service.yaml"
+        dest: "{{ remote_manifests_dir }}/service.yaml"
+        mode: '0644'
+
+    - name: Copier le StatefulSet MinIO vers l'hôte distant
+      copy:
+        src: "{{ playbook_dir }}/../projet/minio_helm/templates/deployment.yaml"
+        dest: "{{ remote_manifests_dir }}/deployment.yaml"
+        mode: '0644'
+
+    - name: Appliquer le secret MinIO (credentials)
+      command: kubectl apply -f {{ remote_manifests_dir }}/secret.yaml
       environment:
-        KUBECONFIG: "/var/jenkins_home/.kube/config"
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Appliquer les services MinIO (headless + api + console)
+      command: kubectl apply -f {{ remote_manifests_dir }}/service.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Appliquer le StatefulSet MinIO (déploiement distribué)
+      command: kubectl apply -f {{ remote_manifests_dir }}/deployment.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Attendre le rollout du StatefulSet minio
+      command: kubectl rollout status statefulset/minio -n {{ target_namespace }} --timeout=600s
+      register: rollout_status
+      retries: 6
+      delay: 10
+      until: rollout_status.rc == 0
+      changed_when: false
+      failed_when: rollout_status.rc != 0
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
 
     
