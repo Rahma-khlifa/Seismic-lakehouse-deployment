@@ -4,7 +4,7 @@ metadata:
   name: airflow
   namespace: airflow
 spec:
-  replicas: {{ .Values.replicas }}
+  replicas: 1
   selector:
     matchLabels:
       app: airflow
@@ -39,9 +39,14 @@ spec:
               airflow scheduler &
               airflow webserver
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            limits:
+              cpu: "800m"
+              memory: "3Gi"
+            requests:
+              cpu: "350m"
+              memory: "1.5Gi"
       volumes:
         - name: airflow-pvc
           persistentVolumeClaim:
-            claimName: {{ .Values.persistence.existingClaim }}
+            claimName: pvc-airflow
 #
