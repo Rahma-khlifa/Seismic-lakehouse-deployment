@@ -47,6 +47,13 @@ spec:
         ports:
         - containerPort: 9092
           name: kafka
+        resources:
+          limits:
+            cpu: "1333m"
+            memory: "2.8Gi"
+          requests:
+            cpu: "1000m"
+            memory: "2Gi"
         volumeMounts:
         - name: kafka-data
           mountPath: /bitnami/kafka
