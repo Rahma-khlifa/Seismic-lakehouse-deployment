@@ -38,7 +38,7 @@ spec:
   accessModes:
     - ReadWriteOnce
   nfs:
-    server: 10.0.0.13
+    server: 10.25.15.246
     path: /mnt/nfs_share/minio-data-2
   storageClassName: nfs-minio
   persistentVolumeReclaimPolicy: Retain
