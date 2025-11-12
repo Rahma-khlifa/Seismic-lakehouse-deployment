@@ -28,22 +28,22 @@ spec:
           args:
             - |
               rm -f /opt/airflow/airflow-webserver.pid && \
-              airflow db upgrade && \
+              airflow db init && \
               airflow users create \
                 --username admin \
                 --password admin \
                 --firstname admin \
                 --lastname admin \
                 --role Admin \
-                --email admin@example.com && \
+                --email admin@example.com || true && \
               airflow scheduler &
               airflow webserver
           resources:
             limits:
-              cpu: "1000m"
-              memory: "3.5Gi"
+              cpu: "800m"
+              memory: "3Gi"
             requests:
-              cpu: "700m"
+              cpu: "350m"
               memory: "1.5Gi"
       volumes:
         - name: airflow-pvc
