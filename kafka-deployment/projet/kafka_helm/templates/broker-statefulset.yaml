@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "kafka-custom.fullname" . }}-broker
+  labels:
+    {{- include "kafka-custom.labels" . | nindent 4 }}
+    role: broker
+spec:
+  serviceName: {{ include "kafka-custom.fullname" . }}-broker-headless
+  replicas: {{ .Values.kafka.kraft.brokers }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "kafka-custom.selectorLabels" . | nindent 6 }}
+      role: broker
+  template:
+    metadata:
+      labels:
+        {{- include "kafka-custom.selectorLabels" . | nindent 8 }}
+        role: broker
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+      - name: kafka
+        image: bitnami/kafka:3.7.0
+        imagePullPolicy: {{ .Values.image.pullPolicy | default "IfNotPresent" }}
+        env:
+        - name: HOSTNAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: MY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        envFrom:
+        - configMapRef:
+            name: {{ include "kafka-custom.fullname" . }}-broker-config
+        command:
+        - sh
+        - -c
+        - |
+          # Brokers use node IDs starting from 10 to avoid conflicts with controllers (0,1,2)
+          BROKER_ID=$(echo $HOSTNAME | sed 's/.*-//')
+          export KAFKA_CFG_NODE_ID=$((BROKER_ID + 10))
+          export KAFKA_CFG_ADVERTISED_LISTENERS="PLAINTEXT://${MY_POD_IP}:9092"
+          /opt/bitnami/scripts/kafka/entrypoint.sh /opt/bitnami/scripts/kafka/run.sh
+        ports:
+        - containerPort: {{ .Values.service.ports.kafka }}
+          name: kafka
+        volumeMounts:
+        - name: kafka-data
+          mountPath: /bitnami/kafka
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        livenessProbe:
+          tcpSocket:
+            port: kafka
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          tcpSocket:
+            port: kafka
+          initialDelaySeconds: 10
+          periodSeconds: 10
+  volumeClaimTemplates:
+  - metadata:
+      name: kafka-data
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      resources:
+        requests:
+          storage: 5Gi
+      storageClassName: ""

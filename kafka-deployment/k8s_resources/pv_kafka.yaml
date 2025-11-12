@@ -1,0 +1,101 @@
+# pv-kafka-0.yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-kafka-0
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/kafka-0
+    readOnly: false
+---
+# pv-kafka-1.yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-kafka-1
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/kafka-1
+    readOnly: false
+---
+# pv-kafka-2.yaml (pour broker-2)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-kafka-2
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/kafka-2
+    readOnly: false
+---
+# pv-kafka-3.yaml (pour controller-0)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-kafka-3
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/kafka-3
+    readOnly: false
+---
+# pv-kafka-4.yaml (pour controller-1)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-kafka-4
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/kafka-4
+    readOnly: false
+---
+# pv-kafka-5.yaml (pour controller-2)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-kafka-5
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  nfs:
+    server: 10.0.0.13
+    path: /mnt/nfs_share/kafka-5
+    readOnly: false

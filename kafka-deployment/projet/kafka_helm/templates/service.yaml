@@ -1,0 +1,62 @@
+# Headless Service for Controllers
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kafka-custom.fullname" . }}-controller-headless
+  labels:
+    {{- include "kafka-custom.labels" . | nindent 4 }}
+    role: controller
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+  - port: 9093
+    targetPort: controller
+    protocol: TCP
+    name: controller
+  selector:
+    {{- include "kafka-custom.selectorLabels" . | nindent 4 }}
+    role: controller
+
+---
+# Headless Service for Brokers
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kafka-custom.fullname" . }}-broker-headless
+  labels:
+    {{- include "kafka-custom.labels" . | nindent 4 }}
+    role: broker
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+  - port: 9092
+    targetPort: kafka
+    protocol: TCP
+    name: kafka
+  selector:
+    {{- include "kafka-custom.selectorLabels" . | nindent 4 }}
+    role: broker
+
+---
+# Regular Service for Brokers (for external access)
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kafka-custom.fullname" . }}-broker
+  labels:
+    {{- include "kafka-custom.labels" . | nindent 4 }}
+    role: broker
+spec:
+  type: ClusterIP
+  ports:
+  - port: 9092
+    targetPort: kafka
+    protocol: TCP
+    name: kafka
+  selector:
+    {{- include "kafka-custom.selectorLabels" . | nindent 4 }}
+    role: broker
