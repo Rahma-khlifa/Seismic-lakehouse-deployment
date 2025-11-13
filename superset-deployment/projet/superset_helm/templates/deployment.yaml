@@ -47,11 +47,11 @@ spec:
                 "superset.app:create_app()"
           resources:
             limits:
+              cpu: "2000m"
+              memory: "4Gi"
+            requests:
               cpu: "1000m"
               memory: "2Gi"
-            requests:
-              cpu: "500m"
-              memory: "1Gi"
       volumes:
         - name: superset-pvc
           persistentVolumeClaim:
