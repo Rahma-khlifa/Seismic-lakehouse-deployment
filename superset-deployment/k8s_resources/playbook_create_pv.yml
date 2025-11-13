@@ -3,32 +3,54 @@
   hosts: controlplane
   become: yes
   vars:
-    target_namespace: "superset"
-    kubeconfig: "/etc/kubernetes/admin.conf"
+    remote_dir: /home/vagrant/k8s_resources_superset
+    kubeconfig: /etc/kubernetes/admin.conf
 
   tasks:
-    - name: Créer le namespace superset
-      command: kubectl apply -f {{ playbook_dir }}/namespace.yaml --kubeconfig {{ kubeconfig }}
-      register: namespace_result
-      changed_when: "'created' in namespace_result.stdout or 'configured' in namespace_result.stdout"
+    - name: Créer le répertoire pour les ressources Superset sur l'hôte distant
+      file:
+        path: "{{ remote_dir }}"
+        state: directory
+        mode: '0755'
 
-    - name: Créer les PersistentVolumes pour Superset
-      command: kubectl apply -f {{ playbook_dir }}/pv_superset.yaml --kubeconfig {{ kubeconfig }}
-      register: pv_result
-      changed_when: "'created' in pv_result.stdout or 'configured' in pv_result.stdout"
+    - name: Copier namespace.yaml
+      copy:
+        src: "{{ playbook_dir }}/namespace.yaml"
+        dest: "{{ remote_dir }}/namespace.yaml"
+        mode: '0644'
 
-    - name: Créer le PersistentVolumeClaim pour Superset
-      command: kubectl apply -f {{ playbook_dir }}/pvc_superset.yaml --kubeconfig {{ kubeconfig }}
-      register: pvc_result
-      changed_when: "'created' in pvc_result.stdout or 'configured' in pvc_result.stdout"
+    - name: Copier pv_superset.yaml
+      copy:
+        src: "{{ playbook_dir }}/pv_superset.yaml"
+        dest: "{{ remote_dir }}/pv_superset.yaml"
+        mode: '0644'
 
-    - name: Créer les ressources RBAC pour Jenkins
-      command: kubectl apply -f {{ playbook_dir }}/jenkins-rbac.yaml --kubeconfig {{ kubeconfig }}
-      register: rbac_result
-      changed_when: "'created' in rbac_result.stdout or 'configured' in rbac_result.stdout"
+    - name: Copier pvc_superset.yaml
+      copy:
+        src: "{{ playbook_dir }}/pvc_superset.yaml"
+        dest: "{{ remote_dir }}/pvc_superset.yaml"
+        mode: '0644'
 
-    - name: Vérifier l'état du PVC
-      command: kubectl get pvc -n {{ target_namespace }} --kubeconfig {{ kubeconfig }}
+    - name: Copier jenkins-rbac.yaml
+      copy:
+        src: "{{ playbook_dir }}/jenkins-rbac.yaml"
+        dest: "{{ remote_dir }}/jenkins-rbac.yaml"
+        mode: '0644'
+
+    - name: Appliquer le namespace Superset
+      command: kubectl apply -f {{ remote_dir }}/namespace.yaml --kubeconfig {{ kubeconfig }}
+
+    - name: Appliquer le PersistentVolume Superset
+      command: kubectl apply -f {{ remote_dir }}/pv_superset.yaml --kubeconfig {{ kubeconfig }}
+
+    - name: Appliquer le PersistentVolumeClaim Superset
+      command: kubectl apply -f {{ remote_dir }}/pvc_superset.yaml --kubeconfig {{ kubeconfig }}
+
+    - name: Appliquer les ressources RBAC pour Jenkins
+      command: kubectl apply -f {{ remote_dir }}/jenkins-rbac.yaml --kubeconfig {{ kubeconfig }}
+
+    - name: Vérifier l'état du PVC Superset
+      command: kubectl get pvc -n superset --kubeconfig {{ kubeconfig }}
       register: pvc_status
       changed_when: false
 
@@ -36,8 +58,6 @@
       debug:
         msg: |
           ✅ Ressources Kubernetes créées pour Superset
-          Namespace: {{ namespace_result.stdout }}
-          PV: {{ pv_result.stdout }}
-          PVC: {{ pvc_result.stdout }}
-          RBAC: {{ rbac_result.stdout }}
-          État PVC: {{ pvc_status.stdout }}
+          Répertoire distant: {{ remote_dir }}
+          État du PVC :
+          {{ pvc_status.stdout }}
