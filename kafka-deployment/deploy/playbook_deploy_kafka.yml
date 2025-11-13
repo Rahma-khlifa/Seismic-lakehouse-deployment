@@ -205,3 +205,4 @@
           ✅ Déploiement Apache Kafka (Ansible) terminé
           Namespace: {{ target_namespace }}
           Cluster ID: {{ kafka_cluster_id }}
+          
