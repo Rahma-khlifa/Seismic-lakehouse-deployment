@@ -1,33 +1,15 @@
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: pv-superset-0
+  name: pv-superset
   namespace: superset
 spec:
   capacity:
     storage: 5Gi
   accessModes:
-    - ReadWriteOnce
+    - ReadWriteMany
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 10.25.15.246
-    path: /mnt/nfs_share/superset-data-0
-    
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: pv-superset-1
-  namespace: superset
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes:
-    - ReadWriteOnce
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
-  nfs:
-    server: 10.25.15.246
-    path: /mnt/nfs_share/superset-data-1
-    
+    path: /mnt/nfs_share/superset-data
+    server: 10.0.0.13
