@@ -15,7 +15,7 @@
     kafka_kraft_controllers: 3
     kafka_kraft_brokers: 3
     # Use explicit docker.io registry to avoid nodes pulling from quay.io (some environments mirror to quay)
-    kafka_image: "docker.io/bitnami/kafka:{{ kafka_version }}"
+    kafka_image: "bitnami/kafka:{{ kafka_version }}"
     kafka_storage_request: "5Gi"
 
   tasks:
@@ -205,4 +205,3 @@
           ✅ Déploiement Apache Kafka (Ansible) terminé
           Namespace: {{ target_namespace }}
           Cluster ID: {{ kafka_cluster_id }}
-          
