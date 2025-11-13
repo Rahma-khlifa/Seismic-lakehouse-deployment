@@ -1,0 +1,43 @@
+---
+- name: Création des ressources Kubernetes pour Superset
+  hosts: controlplane
+  become: yes
+  vars:
+    target_namespace: "superset"
+    kubeconfig: "/etc/kubernetes/admin.conf"
+
+  tasks:
+    - name: Créer le namespace superset
+      command: kubectl apply -f {{ playbook_dir }}/namespace.yaml --kubeconfig {{ kubeconfig }}
+      register: namespace_result
+      changed_when: "'created' in namespace_result.stdout or 'configured' in namespace_result.stdout"
+
+    - name: Créer les PersistentVolumes pour Superset
+      command: kubectl apply -f {{ playbook_dir }}/pv_superset.yaml --kubeconfig {{ kubeconfig }}
+      register: pv_result
+      changed_when: "'created' in pv_result.stdout or 'configured' in pv_result.stdout"
+
+    - name: Créer le PersistentVolumeClaim pour Superset
+      command: kubectl apply -f {{ playbook_dir }}/pvc_superset.yaml --kubeconfig {{ kubeconfig }}
+      register: pvc_result
+      changed_when: "'created' in pvc_result.stdout or 'configured' in pvc_result.stdout"
+
+    - name: Créer les ressources RBAC pour Jenkins
+      command: kubectl apply -f {{ playbook_dir }}/jenkins-rbac.yaml --kubeconfig {{ kubeconfig }}
+      register: rbac_result
+      changed_when: "'created' in rbac_result.stdout or 'configured' in rbac_result.stdout"
+
+    - name: Vérifier l'état du PVC
+      command: kubectl get pvc -n {{ target_namespace }} --kubeconfig {{ kubeconfig }}
+      register: pvc_status
+      changed_when: false
+
+    - name: Afficher le statut des ressources créées
+      debug:
+        msg: |
+          ✅ Ressources Kubernetes créées pour Superset
+          Namespace: {{ namespace_result.stdout }}
+          PV: {{ pv_result.stdout }}
+          PVC: {{ pvc_result.stdout }}
+          RBAC: {{ rbac_result.stdout }}
+          État PVC: {{ pvc_status.stdout }}
