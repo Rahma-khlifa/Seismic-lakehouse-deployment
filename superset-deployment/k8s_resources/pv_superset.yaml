@@ -2,7 +2,7 @@ apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: pv-superset-0
-  namespace: airflow
+  namespace: superset
 spec:
   capacity:
     storage: 5Gi
@@ -18,7 +18,7 @@ apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: pv-superset-1
-  namespace: airflow
+  namespace: superset
 spec:
   capacity:
     storage: 5Gi
