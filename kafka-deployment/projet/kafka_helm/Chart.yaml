@@ -1,5 +1,0 @@
-apiVersion: v2
-name: kafka-custom
-version: 0.1.0
-description: Chart Helm personnalisé pour Apache Kafka 3.7.0 (KRaft mode)
-appVersion: "3.7.0"
