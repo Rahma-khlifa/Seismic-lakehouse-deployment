@@ -65,11 +65,11 @@ spec:
           mountPath: /bitnami/kafka
         resources:
           requests:
+            memory: "1Gi"
+            cpu: "700m"
+          limits:
             memory: "2Gi"
             cpu: "1000m"
-          limits:
-            memory: "4Gi"
-            cpu: "2000m"
         livenessProbe:
           tcpSocket:
             port: kafka
