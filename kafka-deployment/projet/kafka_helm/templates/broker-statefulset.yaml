@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-broker
+  namespace: kafka
+  labels:
+    app: kafka
+    role: broker
+spec:
+  serviceName: kafka-broker-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: kafka
+      role: broker
+  template:
+    metadata:
+      labels:
+        app: kafka
+        role: broker
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+      - name: kafka
+        image: bitnami/kafka:3.7.0
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: HOSTNAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: MY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        envFrom:
+        - configMapRef:
+            name: kafka-broker-config  # FIXED: Changed from kafka-config
+        command:
+        - sh
+        - -c
+        - |
+          #!/bin/bash
+          set -e
+          
+          # Extract node ID from hostname (kafka-broker-0 -> 0)
+          # Brokers use node IDs starting from 100 to avoid conflict with controllers
+          BROKER_ID=$(echo $HOSTNAME | sed 's/.*-//')
+          export KAFKA_CFG_NODE_ID=$((100 + BROKER_ID))
+          
+          # Set advertised listeners with pod hostname
+          export KAFKA_CFG_ADVERTISED_LISTENERS="PLAINTEXT://${HOSTNAME}.kafka-broker-headless.kafka.svc.cluster.local:9092"
+          
+          echo "Starting Kafka Broker with NODE_ID: $KAFKA_CFG_NODE_ID"
+          echo "Advertised Listeners: $KAFKA_CFG_ADVERTISED_LISTENERS"
+          
+          # Start Kafka
+          /opt/bitnami/scripts/kafka/entrypoint.sh /opt/bitnami/scripts/kafka/run.sh
+        ports:
+        - containerPort: 9092
+          name: kafka
+        volumeMounts:
+        - name: kafka-data
+          mountPath: /bitnami/kafka
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1000m"
+          limits:
+            memory: "4Gi"
+            cpu: "2000m"
+        livenessProbe:
+          tcpSocket:
+            port: kafka
+          initialDelaySeconds: 45
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: kafka
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+  volumeClaimTemplates:
+  - metadata:
+      name: kafka-data
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      resources:
+        requests:
+          storage: 5Gi
+      storageClassName: ""

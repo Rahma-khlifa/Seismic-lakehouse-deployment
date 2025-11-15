@@ -1,0 +1,57 @@
+replicaCount: 3
+
+kafka:
+  # Cluster ID fourni par Ansible, sinon vide
+  clusterId: ""
+
+  # Configuration KRaft
+  kraft:
+    enabled: true
+    controllers: 3
+    brokers: 3
+
+persistence:
+  enabled: true
+  existingClaim: pvc-kafka
+
+resources:
+  limits:
+    cpu: "700m"
+    memory: "550Mi"
+  requests:
+    cpu: "400m"
+    memory: "250Mi"
+
+service:
+  type: NodePort
+  ports:
+    kafka: 9092
+    controller: 9093
+  nodePorts:
+    kafka: 30095
+    controller: 30096
+
+networking:
+  external:
+    enabled: true
+    domain: "kafka.local"
+
+security:
+  enabled: false
+  tls:
+    enabled: false
+
+jvm:
+  heapOpts: "-Xmx512m -Xms512m"
+
+logging:
+  level: INFO
+
+monitoring:
+  enabled: false
+  prometheus:
+    enabled: false
+    port: 9308
+
+configmap:
+  enabled: false  # Désactivé car géré par Ansible
