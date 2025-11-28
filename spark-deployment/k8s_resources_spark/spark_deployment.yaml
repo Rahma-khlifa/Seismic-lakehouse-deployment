@@ -115,6 +115,8 @@ spec:
           claimName: pvc-spark
       - name: spark-logs
         emptyDir: {}
+      - name: spark-workdir
+        emptyDir: {}
       
       initContainers:
       - name: init-spark-logs
