@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark-client
+  namespace: spark
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: spark-client
+  template:
+    metadata:
+      labels:
+        app: spark-client
+    spec:
+      serviceAccountName: spark
+      containers:
+      - name: spark-client
+        image: aladdin7/spark-v2:3.5.0
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "1Gi"
+          limits:
+            cpu: "2"
+            memory: "3Gi"
+        
+        # Startup probe : attend que le processus Java démarre (max 10min)
+        startupProbe:
+          tcpSocket:
+            port: 10000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          failureThreshold: 60  # 60 × 10s = 10 minutes max
+        
+        # Liveness probe : vérifie que le processus tourne toujours
+        livenessProbe:
+          exec:
+            command:
+              - /bin/sh
+              - -c
+              - "pgrep -f HiveThriftServer2 || exit 1"
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          failureThreshold: 3
+        
+        # Readiness probe : vérifie que le port Thrift répond
+        readinessProbe:
+          tcpSocket:
+            port: 10000
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          successThreshold: 1
+          failureThreshold: 3
+        
+        ports:
+        - name: thrift
+          containerPort: 10000
+        
+        env:
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: minio-credentials
+              key: MINIO_ACCESS_KEY
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: minio-credentials
+              key: MINIO_SECRET_KEY
+        - name: MINIO_ENDPOINT
+          value: "http://minio-api.minio.svc.cluster.local:9000"
+        - name: SPARK_THRIFT_DNS
+          value: "spark-thrift.spark.svc.cluster.local:10000"
+        
+        volumeMounts:
+        - name: spark-conf
+          mountPath: /opt/spark/conf/spark-defaults.conf
+          subPath: spark-defaults.conf
+        - name: spark-data
+          mountPath: /data
+        - name: spark-logs
+          mountPath: /opt/spark/logs
+        - name: spark-workdir
+          mountPath: /opt/spark/work-dir
+        
+        # ✅ FIX : Lancer ThriftServer en mode FOREGROUND pour que Kubernetes puisse surveiller le processus
+        command:
+        - "/bin/bash"
+        - "-c"
+        - |
+          set -e
+          echo "🚀 Starting HiveThriftServer2..."
+          
+          # Lancer en foreground avec exec pour que le PID=1 soit le serveur Spark
+          exec /opt/spark/bin/spark-submit \
+            --class org.apache.spark.sql.hive.thriftserver.HiveThriftServer2 \
+            --master local[*] \
+            --name HiveThriftServer2 \
+            --conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension \
+            --conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog \
+            --conf spark.hive.server2.thrift.bind.host=0.0.0.0 \
+            --conf spark.hive.server2.thrift.port=10000 \
+            --conf spark.ui.enabled=true \
+            --conf spark.ui.port=4040 \
+            /opt/spark/jars/spark-hive-thriftserver_*.jar
+      
+      volumes:
+      - name: spark-conf
+        configMap:
+          name: spark-config
+      - name: spark-data
+        persistentVolumeClaim:
+          claimName: pvc-spark
+      - name: spark-logs
+        emptyDir: {}
+      
+      initContainers:
+      - name: init-spark-logs
+        image: busybox:1.36
+        command:
+        - /bin/sh
+        - -c
+        - |
+          mkdir -p /opt/spark/logs
+          chmod 0777 /opt/spark/logs
+        volumeMounts:
+        - name: spark-logs
+          mountPath: /opt/spark/logs

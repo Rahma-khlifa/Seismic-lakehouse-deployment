@@ -1,0 +1,80 @@
+- name: Créer les ressources Kubernetes pour Spark
+  hosts: controlplane
+  become: yes
+  tasks:
+    - name: Create k8s resource directory
+      file:
+        path: /home/vagrant/k8s_resources_spark
+        state: directory
+        mode: '0755'
+
+    - name: Copy namespace.yaml
+      copy:
+        src: "{{ playbook_dir }}/namespace.yaml"
+        dest: /home/vagrant/k8s_resources_spark/namespace.yaml
+
+    - name: Copy pv_spark.yaml
+      copy:
+        src: "{{ playbook_dir }}/pv_spark.yaml"
+        dest: /home/vagrant/k8s_resources_spark/pv_spark.yaml
+
+    - name: Copy pvc_spark.yaml
+      copy:
+        src: "{{ playbook_dir }}/pvc_spark.yaml"
+        dest: /home/vagrant/k8s_resources_spark/pvc_spark.yaml
+
+    - name: Apply namespace
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/namespace.yaml
+
+    - name: Copy spark RBAC
+      copy:
+        src: "{{ playbook_dir }}/spark-rbac.yaml"
+        dest: /home/vagrant/k8s_resources_spark/spark-rbac.yaml
+        mode: '0644'
+
+    - name: Apply spark RBAC (ServiceAccount, Roles, Bindings)
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/spark-rbac.yaml
+      register: spark_rbac_result
+      changed_when: "'created' in spark_rbac_result.stdout or 'configured' in spark_rbac_result.stdout"
+
+    - name: Pause briefly for RBAC propagation
+      pause:
+        seconds: 3
+
+    - name: Apply PersistentVolume
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/pv_spark.yaml
+
+    - name: Apply PersistentVolumeClaim
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/pvc_spark.yaml
+
+    - name: Copy spark configmap
+      copy:
+        src: "{{ playbook_dir }}/spark_configmap.yaml"
+        dest: /home/vagrant/k8s_resources_spark/spark_configmap.yaml
+
+    - name: Copy minio secret
+      copy:
+        src: "{{ playbook_dir }}/spark_minio_secret.yaml"
+        dest: /home/vagrant/k8s_resources_spark/spark_minio_secret.yaml
+
+    - name: Copy spark deployment
+      copy:
+        src: "{{ playbook_dir }}/spark_deployment.yaml"
+        dest: /home/vagrant/k8s_resources_spark/spark_deployment.yaml
+
+    - name: Copy spark service
+      copy:
+        src: "{{ playbook_dir }}/spark_service.yaml"
+        dest: /home/vagrant/k8s_resources_spark/spark_service.yaml
+
+    - name: Apply Spark ConfigMap
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/spark_configmap.yaml
+
+    - name: Apply MinIO Secret
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/spark_minio_secret.yaml
+
+    - name: Apply Spark Deployment
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/spark_deployment.yaml
+
+    - name: Apply Spark Service
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/spark_service.yaml

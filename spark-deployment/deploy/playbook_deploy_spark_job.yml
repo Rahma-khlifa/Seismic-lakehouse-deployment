@@ -1,0 +1,141 @@
+---
+- name: Déploiement Spark avec Delta Lake sur Kubernetes
+  hosts: controlplane
+  become: yes
+  vars:
+    spark_namespace: "spark"
+    timestamp: "{{ lookup('pipe', 'date +%Y%m%d%H%M%S') }}"
+    spark_job_name: "spark-pi-{{ timestamp }}"
+    spark_image: "aladdin7/spark-v2:3.5.0"
+    
+  tasks:
+    - name: Créer le répertoire pour les ressources K8s
+      file:
+        path: /home/vagrant/k8s_resources_spark
+        state: directory
+        mode: '0755'
+
+    - name: Copier le fichier RBAC
+      copy:
+        src: "{{ playbook_dir }}/../k8s_resources_spark/spark-rbac.yaml"
+        dest: /home/vagrant/k8s_resources_spark/spark-rbac.yaml
+        mode: '0644'
+
+    - name: Vérifier le namespace
+      command: "kubectl get ns {{ spark_namespace }}"
+      register: ns_check
+      ignore_errors: yes
+      changed_when: false
+
+    - name: Créer le namespace si nécessaire
+      command: "kubectl create ns {{ spark_namespace }}"
+      when: ns_check.rc != 0
+
+    - name: Appliquer les règles RBAC
+      command: kubectl apply -f /home/vagrant/k8s_resources_spark/spark-rbac.yaml
+      register: rbac_result
+      changed_when: "'created' in rbac_result.stdout or 'configured' in rbac_result.stdout"
+
+    - name: Attendre que le service account soit prêt
+      pause:
+        seconds: 5
+
+    - name: Vérifier le service account
+      command: "kubectl get serviceaccount spark -n {{ spark_namespace }}"
+      register: sa_check
+      until: sa_check.rc == 0
+      retries: 5
+      delay: 2
+
+    - name: Vérifier le PVC
+      command: "kubectl get pvc pvc-spark -n {{ spark_namespace }}"
+      register: pvc_check
+      ignore_errors: yes
+      changed_when: false
+
+    - name: Soumettre le job Spark avec Delta
+      shell: |
+        cat <<EOF | kubectl apply -f -
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: spark-submit-{{ spark_job_name }}
+          namespace: {{ spark_namespace }}
+        spec:
+          serviceAccountName: spark
+          containers:
+          - name: spark-submit
+            image: {{ spark_image }}  # Utilisation de la variable
+            command: ["/opt/spark/bin/spark-submit"]
+            args:
+              - "--master=k8s://https://kubernetes.default.svc"
+              - "--name={{ spark_job_name }}"
+              - "--class=org.apache.spark.examples.SparkPi"
+              - "--conf=spark.kubernetes.namespace={{ spark_namespace }}"
+              - "--conf=spark.kubernetes.container.image={{ spark_image }}"  # Ici aussi
+              - "--conf=spark.kubernetes.authenticate.driver.serviceAccountName=spark"
+              - "--conf=spark.kubernetes.driver.volumes.persistentVolumeClaim.spark-pvc.options.claimName=pvc-spark"
+              - "--conf=spark.kubernetes.driver.volumes.persistentVolumeClaim.spark-pvc.mount.path=/data"
+              - "--conf=spark.kubernetes.executor.volumes.persistentVolumeClaim.spark-pvc.options.claimName=pvc-spark"
+              - "--conf=spark.kubernetes.executor.volumes.persistentVolumeClaim.spark-pvc.mount.path=/data"
+              - "--conf=spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension"
+              - "--conf=spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog"
+              - "--conf=spark.eventLog.enabled=false"
+              - "--deploy-mode=cluster"
+              - "--verbose"
+              - "local:///opt/spark/examples/jars/spark-examples_2.12-3.5.0.jar"
+              - "100"
+          restartPolicy: Never
+        EOF
+      args:
+        executable: /bin/bash
+      register: spark_submit
+      changed_when: "'created' in spark_submit.stdout or 'configured' in spark_submit.stdout"
+      when: pvc_check.rc == 0
+
+    # [Le reste des tâches reste identique]
+
+    - name: Attendre que le pod Spark se termine
+      command: >
+        kubectl get pod spark-submit-{{ spark_job_name }} -n {{ spark_namespace }} -o jsonpath='{.status.phase}'
+      register: pod_status
+      until: pod_status.stdout == "Succeeded" or pod_status.stdout == "Failed"
+      retries: 30
+      delay: 10
+      ignore_errors: yes
+      when: pvc_check.rc == 0
+
+    - name: Afficher les logs (échec)
+      command: >
+        kubectl logs spark-submit-{{ spark_job_name }} -n {{ spark_namespace }}
+      register: spark_logs_failed
+      when: pod_status.stdout == "Failed"
+      ignore_errors: yes
+
+    - name: Afficher les logs (succès)
+      command: >
+        kubectl logs spark-submit-{{ spark_job_name }} -n {{ spark_namespace }}
+      register: spark_logs_success
+      when: pod_status.stdout == "Succeeded"
+      ignore_errors: yes
+
+    - name: Afficher le résultat (échec)
+      debug:
+        var: spark_logs_failed.stdout_lines
+      when: spark_logs_failed is defined
+
+    - name: Afficher le résultat (succès)
+      debug:
+        var: spark_logs_success.stdout_lines
+      when: spark_logs_success is defined
+
+    - name: Vérifier les pods Spark créés
+      command: >
+        kubectl get pods -n {{ spark_namespace }} -l spark-app-name={{ spark_job_name }}
+      register: spark_pods
+      ignore_errors: yes
+
+    - name: Afficher les pods Spark
+      debug:
+        var: spark_pods.stdout_lines
+      when: spark_pods is defined

@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-examples-cluster-submit
+  namespace: spark
+spec:
+  template:
+    spec:
+      serviceAccountName: default
+      restartPolicy: Never
+      containers:
+      - name: spark-submit
+        image: aladdin7/spark-v2:3.5.0
+        imagePullPolicy: IfNotPresent
+        command:
+        - /opt/spark/bin/spark-submit
+        args:
+        - "--master=k8s://https://kubernetes.default.svc"
+        - "--deploy-mode=cluster"
+        - "--name=examples-cluster-job"
+        - "--conf=spark.kubernetes.namespace=spark"
+        - "--conf=spark.kubernetes.container.image=aladdin7/spark-v2:3.5.0"
+        - "--conf=spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension"
+        - "--conf=spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog"
+        - "local:///opt/spark/examples/jars/spark-examples_2.12-3.5.0.jar"
+        - "100"
+      backoffLimit: 2

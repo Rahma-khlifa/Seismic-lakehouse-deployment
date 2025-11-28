@@ -1,0 +1,60 @@
+# Headless service for controllers
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ kafka_release_name }}-controller-headless
+  namespace: {{ target_namespace }}
+  labels:
+    app: {{ kafka_release_name }}
+    role: controller
+spec:
+  clusterIP: None
+  ports:
+  - name: controller
+    port: 9093
+    targetPort: 9093
+  selector:
+    app: {{ kafka_release_name }}
+    role: controller
+
+---
+
+# Headless service for brokers
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ kafka_release_name }}-broker-headless
+  namespace: {{ target_namespace }}
+  labels:
+    app: {{ kafka_release_name }}
+    role: broker
+spec:
+  clusterIP: None
+  ports:
+  - name: kafka
+    port: 9092
+    targetPort: 9092
+  selector:
+    app: {{ kafka_release_name }}
+    role: broker
+
+---
+
+# Client service for brokers (ClusterIP)
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ kafka_release_name }}-broker
+  namespace: {{ target_namespace }}
+  labels:
+    app: {{ kafka_release_name }}
+    role: broker
+spec:
+  type: ClusterIP
+  ports:
+  - name: kafka
+    port: 9092
+    targetPort: 9092
+  selector:
+    app: {{ kafka_release_name }}
+    role: broker
