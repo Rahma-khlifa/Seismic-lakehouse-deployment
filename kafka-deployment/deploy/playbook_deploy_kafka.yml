@@ -16,38 +16,95 @@
     cluster_id_file: "/tmp/kafka_cluster_id.txt"
 
   tasks:
-    - name: Check if cluster ID file exists
+    - name: Check if controllers are already deployed
+      command: kubectl get statefulset {{ kafka_release_name }}-controller -n {{ target_namespace }}
+      register: controller_exists
+      failed_when: false
+      changed_when: false
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Check if controller-0 pod is running
+      command: kubectl get pod {{ kafka_release_name }}-controller-0 -n {{ target_namespace }} -o jsonpath='{.status.phase}'
+      register: controller_pod_status
+      failed_when: false
+      changed_when: false
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      when: controller_exists.rc == 0
+
+    - name: Extract cluster ID from running controller-0
+      shell: kubectl exec -n {{ target_namespace }} {{ kafka_release_name }}-controller-0 -- cat /bitnami/kafka/meta.properties | grep "^cluster.id=" | cut -d'=' -f2
+      register: existing_cluster_id
+      failed_when: false
+      changed_when: false
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      when: 
+        - controller_exists.rc == 0
+        - controller_pod_status.stdout == "Running"
+
+    - name: Use existing cluster ID if controllers are running
+      set_fact:
+        kafka_cluster_id: "{{ existing_cluster_id.stdout | trim }}"
+      when: 
+        - existing_cluster_id is defined
+        - existing_cluster_id.rc == 0
+        - existing_cluster_id.stdout != ""
+
+    - name: Check if cluster ID file exists (for new deployments)
       stat:
         path: "{{ cluster_id_file }}"
       delegate_to: localhost
       register: cluster_id_file_stat
+      when: kafka_cluster_id is not defined
 
-    - name: Generate new cluster ID if file doesn't exist
-      shell: openssl rand -hex 16
-      delegate_to: localhost
-      register: generated_cluster_id
-      when: not cluster_id_file_stat.stat.exists
-
-    - name: Save cluster ID to file
-      copy:
-        content: "{{ generated_cluster_id.stdout }}"
-        dest: "{{ cluster_id_file }}"
-      delegate_to: localhost
-      when: not cluster_id_file_stat.stat.exists
-
-    - name: Read cluster ID from file
+    - name: Read cluster ID from file if it exists
       slurp:
         src: "{{ cluster_id_file }}"
       delegate_to: localhost
       register: cluster_id_content
+      when: 
+        - kafka_cluster_id is not defined
+        - cluster_id_file_stat.stat.exists
 
-    - name: Set kafka_cluster_id fact
+    - name: Set cluster ID from file
       set_fact:
         kafka_cluster_id: "{{ cluster_id_content.content | b64decode | trim }}"
+      when: 
+        - kafka_cluster_id is not defined
+        - cluster_id_file_stat.stat.exists
+        - cluster_id_content.content | b64decode | trim != ""
+
+    - name: Generate new cluster ID if none exists
+      shell: openssl rand -hex 16
+      delegate_to: localhost
+      register: generated_cluster_id
+      when: kafka_cluster_id is not defined
+
+    - name: Set newly generated cluster ID
+      set_fact:
+        kafka_cluster_id: "{{ generated_cluster_id.stdout | trim }}"
+      when: kafka_cluster_id is not defined
+
+    - name: Save cluster ID to file for future use
+      copy:
+        content: "{{ kafka_cluster_id }}"
+        dest: "{{ cluster_id_file }}"
+      delegate_to: localhost
 
     - name: Display cluster ID being used
       debug:
-        msg: "Using Kafka Cluster ID: {{ kafka_cluster_id }}"
+        msg: |
+          ========================================
+          Kafka Cluster ID: {{ kafka_cluster_id }}
+          Source: {% if existing_cluster_id is defined and existing_cluster_id.rc == 0 %}Extracted from running controllers{% elif cluster_id_file_stat.stat.exists %}Read from file{% else %}Newly generated{% endif %}
+          ========================================
+
+    - name: Verify cluster ID is set
+      fail:
+        msg: "Cluster ID is not set or is empty. Cannot proceed."
+      when: kafka_cluster_id is not defined or kafka_cluster_id == ""
 
     - name: Create render directory on localhost
       file:
@@ -145,14 +202,34 @@
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
-    - name: Verify controllers are ready
+    - name: Verify all controllers are ready
       command: kubectl get pods -n {{ target_namespace }} -l role=controller -o jsonpath='{.items[*].status.phase}'
       register: controller_status
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
-      until: controller_status.stdout.find('Running') != -1
+      until: controller_status.stdout.find('Running') != -1 and controller_status.stdout.split() | length == kafka_kraft_controllers | int
       retries: 12
       delay: 10
+
+    - name: Verify controller cluster IDs match
+      shell: |
+        for i in $(seq 0 $(({{ kafka_kraft_controllers }} - 1))); do
+          kubectl exec -n {{ target_namespace }} {{ kafka_release_name }}-controller-$i -- cat /bitnami/kafka/meta.properties | grep "^cluster.id=" | cut -d'=' -f2
+        done | sort -u
+      register: controller_cluster_ids
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Fail if controllers have inconsistent cluster IDs
+      fail:
+        msg: "Controllers have inconsistent cluster IDs: {{ controller_cluster_ids.stdout_lines }}"
+      when: controller_cluster_ids.stdout_lines | length > 1
+
+    - name: Display controller verification
+      debug:
+        msg: |
+          All controllers are running with cluster ID: {{ controller_cluster_ids.stdout_lines[0] }}
+          Proceeding to deploy brokers with the same cluster ID...
 
     - name: Apply Broker StatefulSet
       command: kubectl apply -f {{ remote_manifests_dir }}/broker-statefulset.yaml
@@ -170,6 +247,28 @@
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
+    - name: Verify all brokers are ready
+      command: kubectl get pods -n {{ target_namespace }} -l role=broker -o jsonpath='{.items[*].status.phase}'
+      register: broker_status
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      until: broker_status.stdout.find('Running') != -1 and broker_status.stdout.split() | length == kafka_kraft_brokers | int
+      retries: 12
+      delay: 10
+
+    - name: Verify broker cluster IDs match controllers
+      shell: |
+        for i in $(seq 0 $(({{ kafka_kraft_brokers }} - 1))); do
+          POD_NAME="{{ kafka_release_name }}-broker-$i"
+          kubectl exec -n {{ target_namespace }} $POD_NAME -- cat /bitnami/kafka/meta.properties 2>/dev/null | grep "^cluster.id=" | cut -d'=' -f2 || echo "not-ready"
+        done
+      register: broker_cluster_ids
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      retries: 6
+      delay: 10
+      until: broker_cluster_ids.stdout_lines | reject('equalto', 'not-ready') | list | length == kafka_kraft_brokers | int
+
     - name: Show deployment summary
       debug:
         msg: |
@@ -183,9 +282,17 @@
           Version: {{ kafka_version }}
           ========================================
           
-          To verify the deployment:
+          Controller Cluster IDs:
+          {{ controller_cluster_ids.stdout_lines | to_nice_yaml }}
+          
+          Broker Cluster IDs:
+          {{ broker_cluster_ids.stdout_lines | to_nice_yaml }}
+          ========================================
+          
+          Verification Commands:
           kubectl get pods -n {{ target_namespace }}
           kubectl logs -n {{ target_namespace }} kafka-controller-0
           kubectl logs -n {{ target_namespace }} kafka-broker-0
           
           Cluster ID stored in: {{ cluster_id_file }}
+          ========================================
