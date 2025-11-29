@@ -70,6 +70,7 @@ spec:
         ports:
         - containerPort: 9092
           name: kafka
+        volumeMounts:
         - name: kafka-data
           mountPath: /bitnami/kafka
         resources:
