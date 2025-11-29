@@ -36,7 +36,7 @@ spec:
               fieldPath: status.podIP
         # MUST be same for all controllers and brokers in this cluster
         - name: KAFKA_CLUSTER_ID
-          value: "PUT-YOUR-GENERATED-CLUSTER-ID-HERE"
+          value: "{{ kafka_cluster_id | default('') }}"
         volumeMounts:
         - name: kafka-config
           mountPath: /opt/kafka/config/server.properties
