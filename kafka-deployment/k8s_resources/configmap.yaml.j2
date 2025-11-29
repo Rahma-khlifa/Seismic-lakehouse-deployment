@@ -9,8 +9,8 @@ data:
   server.properties: |
     # KRaft / combined server configuration generated from playbook values
     process.roles=controller,broker
-    listener.security.protocol.map=CONTROLLER:PLAINTEXT,BROKER:PLAINTEXT
-    listeners=CONTROLLER://:9093,BROKER://:9092
+    listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+    listeners=CONTROLLER://:9093,PLAINTEXT://:9092
     controller.listener.names=CONTROLLER
     controller.quorum.voters={% for i in range(0, controller_count) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}
     num.partitions={{ config_values.NUM_PARTITIONS | default('3') }}
