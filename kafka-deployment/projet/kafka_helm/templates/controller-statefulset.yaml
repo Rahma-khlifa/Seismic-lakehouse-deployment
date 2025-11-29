@@ -129,8 +129,4 @@ spec:
       resources:
         requests:
           storage: {{ controller_storage_size | default('5Gi') }}
-      {% if storage_class_name is defined and storage_class_name != "" %}
-      storageClassName: {{ storage_class_name }}
-      {% else %}
       storageClassName: ""
-      {% endif %}
