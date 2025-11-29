@@ -38,7 +38,8 @@ metadata:
 data:
   server.properties: |
     # Broker-only base configuration
-    # Note: process.roles, listeners, and controller settings are set in the entrypoint script
+    # KRaft mode requires process.roles to be set
+    process.roles=broker
     listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
     
     # Broker configuration

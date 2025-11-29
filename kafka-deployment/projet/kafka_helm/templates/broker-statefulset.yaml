@@ -72,6 +72,9 @@ spec:
           sed -i '/^broker.id=/d' /tmp/server.properties || true
           sed -i '/^node.id=/d' /tmp/server.properties || true
 
+          # Set process.roles for KRaft mode (required for formatting and startup)
+          echo "process.roles=broker" >> /tmp/server.properties
+
           # Broker exposes only PLAINTEXT listener
           echo "listeners=PLAINTEXT://:9092" >> /tmp/server.properties
 
@@ -111,10 +114,10 @@ spec:
           fi
 
           # Start Kafka using prepared /tmp/server.properties
+          # Note: process.roles=broker is already in /tmp/server.properties, so we don't override it
           exec /opt/kafka/bin/kafka-server-start.sh /tmp/server.properties \
             --override node.id=${KAFKA_CFG_NODE_ID} \
             --override broker.id=${KAFKA_CFG_NODE_ID} \
-            --override process.roles=broker \
             --override advertised.listeners="${KAFKA_CFG_ADVERTISED_LISTENERS}"
         ports:
         - containerPort: 9092
