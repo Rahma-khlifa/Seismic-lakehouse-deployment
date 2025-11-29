@@ -34,9 +34,11 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
-        envFrom:
-        - configMapRef:
-            name: kafka-broker-config  # FIXED: Changed from kafka-config
+        # Mount generated server.properties from the kafka config ConfigMap
+        volumeMounts:
+        - name: kafka-config
+          mountPath: /opt/kafka/config
+          readOnly: true
         command:
         - sh
         - -c
@@ -55,8 +57,13 @@ spec:
           echo "Starting Kafka Broker with NODE_ID: $KAFKA_CFG_NODE_ID"
           echo "Advertised Listeners: $KAFKA_CFG_ADVERTISED_LISTENERS"
           
-          # Start Kafka (Apache image)
-          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties
+          # Ensure KRaft storage formatted (run once)
+          if [ ! -f /bitnami/kafka/meta.properties ]; then
+            /opt/kafka/bin/kafka-storage.sh format -t {{ kafka_cluster_id }} -c /opt/kafka/config/server.properties || true
+          fi
+
+          # Start Kafka (Apache image) with node id override
+          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties --override node.id=$KAFKA_CFG_NODE_ID --override advertised.listeners="$KAFKA_CFG_ADVERTISED_LISTENERS"
         ports:
         - containerPort: 9092
           name: kafka
@@ -84,6 +91,13 @@ spec:
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
+      volumes:
+      - name: kafka-config
+        configMap:
+          name: {{ kafka_release_name }}-config
+          items:
+          - key: server.properties
+            path: server.properties
   volumeClaimTemplates:
   - metadata:
       name: kafka-data

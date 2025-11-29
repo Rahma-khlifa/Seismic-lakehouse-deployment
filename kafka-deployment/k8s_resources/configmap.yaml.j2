@@ -1,70 +1,25 @@
-# Controller ConfigMap
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ kafka_release_name }}-controller-config
+  name: {{ kafka_release_name }}-config
   namespace: {{ target_namespace }}
   labels:
     app: {{ kafka_release_name }}
-    role: controller
 data:
-  # KRaft configuration for CONTROLLERS
-  KAFKA_CFG_PROCESS_ROLES: "controller"
-  KAFKA_CFG_LISTENERS: "CONTROLLER://0.0.0.0:9093"
-  KAFKA_CFG_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
-  KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT"
-  
-  # Controller quorum voters (all 3 controllers)
-  KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "0@{{ kafka_release_name }}-controller-0.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093,1@{{ kafka_release_name }}-controller-1.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093,2@{{ kafka_release_name }}-controller-2.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093"
-  
-  # Cluster ID (must be the same across all nodes)
-  KAFKA_KRAFT_CLUSTER_ID: "{{ kafka_cluster_id }}"
-  
-  # JVM Configuration
-  KAFKA_HEAP_OPTS: "-Xmx1G -Xms1G"
-  KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35"
-
----
-
-# Broker ConfigMap
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ kafka_release_name }}-broker-config
-  namespace: {{ target_namespace }}
-  labels:
-    app: {{ kafka_release_name }}
-    role: broker
-data:
-  # KRaft configuration for BROKERS
-  KAFKA_CFG_PROCESS_ROLES: "broker"
-  KAFKA_CFG_LISTENERS: "PLAINTEXT://0.0.0.0:9092"
-  KAFKA_CFG_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
-  KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
-  KAFKA_CFG_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
-  
-  # Controller quorum voters (all 3 controllers)
-  KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "0@{{ kafka_release_name }}-controller-0.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093,1@{{ kafka_release_name }}-controller-1.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093,2@{{ kafka_release_name }}-controller-2.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093"
-  
-  # Cluster ID (must be the same across all nodes)
-  KAFKA_KRAFT_CLUSTER_ID: "{{ kafka_cluster_id }}"
-  
-  # Topic configuration
-  KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "{{ config_values.AUTO_CREATE_TOPICS_ENABLE | default('false') }}"
-  KAFKA_CFG_NUM_PARTITIONS: "{{ config_values.NUM_PARTITIONS | default('3') }}"
-  KAFKA_CFG_DEFAULT_REPLICATION_FACTOR: "{{ config_values.DEFAULT_REPLICATION_FACTOR | default('3') }}"
-  
-  # Retention and logs
-  KAFKA_CFG_LOG_RETENTION_HOURS: "{{ config_values.LOG_RETENTION_HOURS | default('168') }}"
-  KAFKA_CFG_LOG_SEGMENT_BYTES: "1073741824"
-  
-  # Transaction configuration
-  KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "{{ config_values.TRANSACTION_STATE_LOG_REPLICATION_FACTOR | default('3') }}"
-  KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: "{{ config_values.TRANSACTION_STATE_LOG_MIN_ISR | default('2') }}"
-  
-  # Offsets configuration
-  KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: "{{ config_values.OFFSETS_TOPIC_REPLICATION_FACTOR | default('3') }}"
-  
-  # JVM Configuration
-  KAFKA_HEAP_OPTS: "-Xmx2G -Xms2G"
-  KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35"
+  server.properties: |
+    # KRaft / combined server configuration generated from playbook values
+    process.roles=controller,broker
+    listener.security.protocol.map=CONTROLLER:PLAINTEXT,BROKER:PLAINTEXT
+    listeners=CONTROLLER://:9093,BROKER://:9092
+    controller.listener.names=CONTROLLER
+    controller.quorum.voters={% for i in range(0, controller_count) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}
+    num.partitions={{ config_values.NUM_PARTITIONS | default('3') }}
+    default.replication.factor={{ config_values.DEFAULT_REPLICATION_FACTOR | default('3') }}
+    log.retention.hours={{ config_values.LOG_RETENTION_HOURS | default('168') }}
+    log.segment.bytes=1073741824
+    transaction.state.log.replication.factor={{ config_values.TRANSACTION_STATE_LOG_REPLICATION_FACTOR | default('3') }}
+    transaction.state.log.min.isr={{ config_values.TRANSACTION_STATE_LOG_MIN_ISR | default('2') }}
+    offsets.topic.replication.factor={{ config_values.OFFSETS_TOPIC_REPLICATION_FACTOR | default('3') }}
+    log.dirs=/bitnami/kafka
+    heap.opts=-Xmx2G -Xms2G
+    jvm.performance.opts=-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35
