@@ -40,6 +40,8 @@ spec:
           mountPath: /opt/kafka/config/server.properties
           subPath: server.properties
           readOnly: true
+        - name: kafka-data
+          mountPath: /bitnami/kafka
         command:
         - sh
         - -c
@@ -73,9 +75,6 @@ spec:
         ports:
         - containerPort: 9092
           name: kafka
-        volumeMounts:
-        - name: kafka-data
-          mountPath: /bitnami/kafka
         resources:
           requests:
             memory: "1.3Gi"
