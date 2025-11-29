@@ -6,7 +6,7 @@
     kubeconfig: "/etc/kubernetes/admin.conf"
     kafka_cluster_id: "{{ lookup('pipe', 'openssl rand -hex 16') }}"
     kafka_release_name: "kafka"
-    kafka_version: "3.7.0"
+    kafka_version: "3.7.2"
     target_namespace: "kafka"
     controller_count: 3
     config_values:

@@ -23,7 +23,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
       - name: kafka
-        image: bitnami/kafka:3.7.0
+        image: apache/kafka:3.7.2
         imagePullPolicy: IfNotPresent
         env:
         - name: HOSTNAME

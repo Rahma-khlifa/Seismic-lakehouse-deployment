@@ -1,7 +1,7 @@
 ---
-- name: Déploiement complet d'Apache Kafka 3.7.0 (mode KRaft)
   hosts: controlplane
   become: yes
+ name: Déploiement complet d'Apache Kafka 3.7.2 (mode KRaft)
   vars:
     # local chart path (controller will render templates from this chart)
     # note: playbook_dir is the 'deploy' folder, so ../projet points to the chart inside kafka-deployment
@@ -10,10 +10,10 @@
     kubeconfig: "/etc/kubernetes/admin.conf"
     kafka_release_name: "kafka"
     kafka_cluster_id: "{{ lookup('pipe', 'openssl rand -hex 16') }}"
-    kafka_version: "3.7.0"
+    kafka_version: "3.7.2"
     kafka_kraft_controllers: 3
     kafka_kraft_brokers: 3
-    kafka_image_repo: "bitnami/kafka"
+    kafka_image_repo: "apache/kafka"
     image_pull_policy: "IfNotPresent"
     remote_manifests_dir: "/home/vagrant/k8s_resources_kafka"
 
