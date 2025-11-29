@@ -16,8 +16,8 @@ data:
     listeners=CONTROLLER://:9093,BROKER://:9092
     controller.listener.names=CONTROLLER
 
-    # Controller quorum (hostnames will be used by overrides if needed)
-    controller.quorum.voters={% for i in range(0, controller_count) %}{{ i }}@{{ kafka_release_name }}-{{ i }}.{{ kafka_release_name }}-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}
+    # Controller quorum voters — use controller pod hostnames and controller headless service
+    controller.quorum.voters={% for i in range(0, (kafka_kraft_controllers | default(3) | int)) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}
 
     # Kafka defaults
     num.partitions={{ config_values.NUM_PARTITIONS | default('3') }}
