@@ -90,18 +90,11 @@ spec:
           cat /tmp/server.properties || true
           echo "---- END /tmp/server.properties ----"
 
-          # FORMAT STORAGE ON FIRST START ONLY (creates /bitnami/kafka/meta.properties)
-          if [ ! -f /bitnami/kafka/meta.properties ]; then
-            if [ -z "${KAFKA_CLUSTER_ID}" ]; then
-              echo "ERROR: KAFKA_CLUSTER_ID is not set but required for KRaft format."
-              exit 1
-            fi
-            echo "Formatting KRaft storage for broker with CLUSTER_ID=${KAFKA_CLUSTER_ID}"
-            /opt/kafka/bin/kafka-storage.sh format \
-              -t "${KAFKA_CLUSTER_ID}" \
-              -c /tmp/server.properties
+          # Brokers do not perform KRaft storage formatting; controllers are responsible for formatting the cluster.
+          if [ -f /bitnami/kafka/meta.properties ]; then
+            echo "meta.properties already exists, broker storage appears formatted."
           else
-            echo "meta.properties already exists, skipping format."
+            echo "Broker storage not formatted; skipping format on broker. Ensure controllers have formatted the cluster."
           fi
 
           # Start Kafka using prepared /tmp/server.properties
