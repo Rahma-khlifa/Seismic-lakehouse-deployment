@@ -53,18 +53,18 @@ spec:
           BROKER_ID=$(echo $HOSTNAME | sed 's/.*-//')
           export KAFKA_CFG_NODE_ID=$((100 + BROKER_ID))
 
-          # Set advertised listeners with pod hostname (NO CONTROLLER here)
+          # Set advertised listeners with pod hostname (broker/client traffic only)
           export KAFKA_CFG_ADVERTISED_LISTENERS="PLAINTEXT://${HOSTNAME}.kafka-broker-headless.kafka.svc.cluster.local:9092"
 
           echo "Starting Kafka Broker with NODE_ID: $KAFKA_CFG_NODE_ID"
           echo "Advertised Listeners: $KAFKA_CFG_ADVERTISED_LISTENERS"
 
-          # Prepare broker-only config in /tmp and ensure KRaft storage formatted (run once)
+          # Prepare broker-only config in /tmp (controllers are separate)
           if [ ! -f /bitnami/kafka/meta.properties ]; then
             # Copy the mounted broker server.properties into /tmp
             cp /opt/kafka/config/server.properties /tmp/server.properties || true
 
-            # Remove any leftover controller-related settings
+            # Clean up any possibly pre-set KRaft fields
             sed -i '/^process.roles=/d' /tmp/server.properties || true
             sed -i '/^controller.quorum.voters=/d' /tmp/server.properties || true
             sed -i '/^controller.listener.names=/d' /tmp/server.properties || true
@@ -72,13 +72,14 @@ spec:
             sed -i '/^broker.id=/d' /tmp/server.properties || true
             sed -i '/^node.id=/d' /tmp/server.properties || true
 
-            # Re-add listeners: include CONTROLLER for quorum + PLAINTEXT for clients
-            echo "listeners=CONTROLLER://:9093,PLAINTEXT://:9092" >> /tmp/server.properties
+            # Broker should only expose a PLAINTEXT listener
+            echo "listeners=PLAINTEXT://:9092" >> /tmp/server.properties
 
-            # Required in KRaft: controller.listener.names must reference listeners used by controllers
+            # KRaft requirement: controller.listener.names must NOT appear in listeners on broker-only nodes
+            # but must match a controller listener name on the controller nodes (e.g. CONTROLLER)
             echo "controller.listener.names=CONTROLLER" >> /tmp/server.properties
 
-            # Provide controller quorum voters so broker can talk to controllers
+            # Point broker to the controller quorum (controllers actually listen on CONTROLLER://:9093)
             echo -n "controller.quorum.voters=" >> /tmp/server.properties
             echo "{% for i in range(0, (kafka_kraft_controllers | default(3) | int)) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}" >> /tmp/server.properties
 

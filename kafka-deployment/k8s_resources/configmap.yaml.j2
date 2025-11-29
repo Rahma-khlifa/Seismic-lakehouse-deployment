@@ -36,7 +36,9 @@ data:
   server.properties: |
     # Broker-only base configuration (controller details completed in entrypoint)
     process.roles=broker
-    # listeners/controller.* will be rewritten in the entrypoint to add CONTROLLER and PLAINTEXT
+    # listeners/controller.* will be set in the entrypoint so that
+    #   - listeners = PLAINTEXT only (broker/client)
+    #   - controller.listener.names = CONTROLLER (not in listeners)
     listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
     num.partitions={{ config_values.NUM_PARTITIONS | default('3') }}
     default.replication.factor={{ config_values.DEFAULT_REPLICATION_FACTOR | default('3') }}
