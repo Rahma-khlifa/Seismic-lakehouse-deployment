@@ -54,7 +54,7 @@ spec:
           echo "Starting Kafka Controller with NODE_ID: $KAFKA_CFG_NODE_ID"
           
           # Start Kafka
-        /opt/bitnami/scripts/kafka/entrypoint.sh /opt/bitnami/scripts/kafka/run.sh
+          /opt/bitnami/scripts/kafka/entrypoint.sh /opt/bitnami/scripts/kafka/run.sh
         ports:
         - containerPort: 9093
           name: controller
