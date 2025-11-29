@@ -28,6 +28,12 @@
       run_once: true
       register: render_dir
 
+    - name: Ensure a stable kafka_cluster_id is set on localhost
+      set_fact:
+        kafka_cluster_id: "{{ kafka_cluster_id | default(lookup('pipe', 'openssl rand -hex 16')) }}"
+      delegate_to: localhost
+      run_once: true
+
     - name: Verify helm chart templates directory exists on controller (localhost)
       stat:
         path: "{{ helm_chart_dir }}/templates"
