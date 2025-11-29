@@ -34,9 +34,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
-        # MUST be same for all controllers and brokers in this cluster
         - name: KAFKA_CLUSTER_ID
-          value: "{{ kafka_cluster_id | default('') }}"
+          value: "{{ kafka_cluster_id }}"
         volumeMounts:
         - name: kafka-config
           mountPath: /opt/kafka/config/server.properties
@@ -59,6 +58,7 @@ spec:
           export KAFKA_CFG_ADVERTISED_LISTENERS="PLAINTEXT://${HOSTNAME}.kafka-broker-headless.kafka.svc.cluster.local:9092"
 
           echo "Starting Kafka Broker with NODE_ID: ${KAFKA_CFG_NODE_ID}"
+          echo "Cluster ID: ${KAFKA_CLUSTER_ID}"
           echo "Advertised Listeners: ${KAFKA_CFG_ADVERTISED_LISTENERS}"
 
           # Prepare broker-only config in /tmp
@@ -90,11 +90,24 @@ spec:
           cat /tmp/server.properties || true
           echo "---- END /tmp/server.properties ----"
 
-          # Brokers do not perform KRaft storage formatting; controllers are responsible for formatting the cluster.
+          # Format broker storage if not already formatted
           if [ -f /bitnami/kafka/meta.properties ]; then
             echo "meta.properties already exists, broker storage appears formatted."
+            cat /bitnami/kafka/meta.properties
           else
-            echo "Broker storage not formatted; skipping format on broker. Ensure controllers have formatted the cluster."
+            echo "Broker storage not formatted. Formatting with CLUSTER_ID=${KAFKA_CLUSTER_ID}"
+            
+            if [ -z "${KAFKA_CLUSTER_ID}" ]; then
+              echo "ERROR: KAFKA_CLUSTER_ID is not set. Cannot format broker storage."
+              echo "Please ensure the kafka_cluster_id variable is set in your Ansible playbook."
+              exit 1
+            fi
+            
+            # Format broker storage with the cluster ID
+            /opt/kafka/bin/kafka-storage.sh format -t "${KAFKA_CLUSTER_ID}" -c /tmp/server.properties
+            
+            echo "Broker storage formatted successfully."
+            cat /bitnami/kafka/meta.properties
           fi
 
           # Start Kafka using prepared /tmp/server.properties

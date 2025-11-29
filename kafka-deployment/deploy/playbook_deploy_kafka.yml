@@ -3,21 +3,51 @@
   hosts: controlplane
   become: yes
   vars:
-    # local chart path (controller will render templates from this chart)
-    # note: playbook_dir is the 'deploy' folder, so ../projet points to the chart inside kafka-deployment
     helm_chart_dir: "{{ playbook_dir }}/../projet/kafka_helm"
     target_namespace: "kafka"
     kubeconfig: "/etc/kubernetes/admin.conf"
     kafka_release_name: "kafka"
-    kafka_cluster_id: "{{ lookup('pipe', 'openssl rand -hex 16') }}"
     kafka_version: "3.7.2"
     kafka_kraft_controllers: 3
     kafka_kraft_brokers: 3
     kafka_image_repo: "apache/kafka"
     image_pull_policy: "IfNotPresent"
     remote_manifests_dir: "/home/vagrant/k8s_resources_kafka"
+    cluster_id_file: "/tmp/kafka_cluster_id.txt"
 
   tasks:
+    - name: Check if cluster ID file exists
+      stat:
+        path: "{{ cluster_id_file }}"
+      delegate_to: localhost
+      register: cluster_id_file_stat
+
+    - name: Generate new cluster ID if file doesn't exist
+      shell: openssl rand -hex 16
+      delegate_to: localhost
+      register: generated_cluster_id
+      when: not cluster_id_file_stat.stat.exists
+
+    - name: Save cluster ID to file
+      copy:
+        content: "{{ generated_cluster_id.stdout }}"
+        dest: "{{ cluster_id_file }}"
+      delegate_to: localhost
+      when: not cluster_id_file_stat.stat.exists
+
+    - name: Read cluster ID from file
+      slurp:
+        src: "{{ cluster_id_file }}"
+      delegate_to: localhost
+      register: cluster_id_content
+
+    - name: Set kafka_cluster_id fact
+      set_fact:
+        kafka_cluster_id: "{{ cluster_id_content.content | b64decode | trim }}"
+
+    - name: Display cluster ID being used
+      debug:
+        msg: "Using Kafka Cluster ID: {{ kafka_cluster_id }}"
 
     - name: Create render directory on localhost
       file:
@@ -27,12 +57,6 @@
       delegate_to: localhost
       run_once: true
       register: render_dir
-
-    - name: Ensure a stable kafka_cluster_id is set on localhost
-      set_fact:
-        kafka_cluster_id: "{{ kafka_cluster_id | default(lookup('pipe', 'openssl rand -hex 16')) }}"
-      delegate_to: localhost
-      run_once: true
 
     - name: Verify helm chart templates directory exists on controller (localhost)
       stat:
@@ -71,9 +95,6 @@
         dest: "{{ render_dir.path }}/service.yaml"
       delegate_to: localhost
       run_once: true
-    # Namespace and ConfigMap creation are handled by
-    # `k8s_resources/playbook_create_pv.yml` (do not duplicate here).
-    # This playbook will only copy/apply services and statefulsets.
 
     - name: Copy rendered service to remote host
       copy:
@@ -98,10 +119,7 @@
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
-    # PV/PVC apply handled by `playbook_create_pv.yml` prior to running this deploy playbook
-
     - name: Apply ConfigMap
-      # The PV playbook generates the configmap as 'configmap_generated.yaml'
       command: kubectl apply -f {{ remote_manifests_dir }}/configmap_generated.yaml
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
@@ -127,6 +145,15 @@
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
+    - name: Verify controllers are ready
+      command: kubectl get pods -n {{ target_namespace }} -l role=controller -o jsonpath='{.items[*].status.phase}'
+      register: controller_status
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      until: controller_status.stdout.find('Running') != -1
+      retries: 12
+      delay: 10
+
     - name: Apply Broker StatefulSet
       command: kubectl apply -f {{ remote_manifests_dir }}/broker-statefulset.yaml
       environment:
@@ -146,6 +173,19 @@
     - name: Show deployment summary
       debug:
         msg: |
+          ========================================
+          Kafka Deployment Summary
+          ========================================
           Namespace: {{ target_namespace }}
           Cluster ID: {{ kafka_cluster_id }}
-          Deployment: Kafka playbook completed (see rollout status tasks for details)
+          Controllers: {{ kafka_kraft_controllers }}
+          Brokers: {{ kafka_kraft_brokers }}
+          Version: {{ kafka_version }}
+          ========================================
+          
+          To verify the deployment:
+          kubectl get pods -n {{ target_namespace }}
+          kubectl logs -n {{ target_namespace }} kafka-controller-0
+          kubectl logs -n {{ target_namespace }} kafka-broker-0
+          
+          Cluster ID stored in: {{ cluster_id_file }}

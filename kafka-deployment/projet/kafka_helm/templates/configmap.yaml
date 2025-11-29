@@ -4,22 +4,17 @@ metadata:
   name: {{ kafka_release_name }}-config
   namespace: {{ target_namespace }}
   labels:
-    app.kubernetes.io/name: kafka
-    app.kubernetes.io/instance: {{ kafka_release_name }}
-    app.kubernetes.io/version: "{{ kafka_version }}"
+    app: {{ kafka_release_name }}
 data:
   server.properties: |
-    # KRaft / combined server configuration generated from chart values
+    # KRaft controller configuration (combined mode: controller + broker)
     process.roles=controller,broker
-    # listeners and controller listener
-    listener.security.protocol.map=CONTROLLER:PLAINTEXT,BROKER:PLAINTEXT
-    listeners=CONTROLLER://:9093,BROKER://:9092
+    listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+    listeners=CONTROLLER://:9093,PLAINTEXT://:9092
     controller.listener.names=CONTROLLER
-
-    # Controller quorum voters — use controller pod hostnames and controller headless service
     controller.quorum.voters={% for i in range(0, (kafka_kraft_controllers | default(3) | int)) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}
 
-    # Kafka defaults
+    # Broker configuration
     num.partitions={{ config_values.NUM_PARTITIONS | default('3') }}
     default.replication.factor={{ config_values.DEFAULT_REPLICATION_FACTOR | default('3') }}
     log.retention.hours={{ config_values.LOG_RETENTION_HOURS | default('168') }}
@@ -27,10 +22,35 @@ data:
     transaction.state.log.replication.factor={{ config_values.TRANSACTION_STATE_LOG_REPLICATION_FACTOR | default('3') }}
     transaction.state.log.min.isr={{ config_values.TRANSACTION_STATE_LOG_MIN_ISR | default('2') }}
     offsets.topic.replication.factor={{ config_values.OFFSETS_TOPIC_REPLICATION_FACTOR | default('3') }}
-
-    # Point log dirs to the PVC mount
+    
+    # Storage and JVM settings
     log.dirs=/bitnami/kafka
-
-    # JVM defaults
+    heap.opts=-Xmx1G -Xms1G
+    jvm.performance.opts=-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ kafka_release_name }}-broker-config
+  namespace: {{ target_namespace }}
+  labels:
+    app: {{ kafka_release_name }}
+data:
+  server.properties: |
+    # Broker-only base configuration
+    # Note: process.roles, listeners, and controller settings are set in the entrypoint script
+    listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+    
+    # Broker configuration
+    num.partitions={{ config_values.NUM_PARTITIONS | default('3') }}
+    default.replication.factor={{ config_values.DEFAULT_REPLICATION_FACTOR | default('3') }}
+    log.retention.hours={{ config_values.LOG_RETENTION_HOURS | default('168') }}
+    log.segment.bytes=1073741824
+    transaction.state.log.replication.factor={{ config_values.TRANSACTION_STATE_LOG_REPLICATION_FACTOR | default('3') }}
+    transaction.state.log.min.isr={{ config_values.TRANSACTION_STATE_LOG_MIN_ISR | default('2') }}
+    offsets.topic.replication.factor={{ config_values.OFFSETS_TOPIC_REPLICATION_FACTOR | default('3') }}
+    
+    # Storage and JVM settings
+    log.dirs=/bitnami/kafka
     heap.opts=-Xmx1G -Xms1G
     jvm.performance.opts=-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35
