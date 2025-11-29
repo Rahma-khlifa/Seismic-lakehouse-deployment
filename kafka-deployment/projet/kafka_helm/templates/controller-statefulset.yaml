@@ -34,6 +34,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
+        - name: KAFKA_CLUSTER_ID
+          value: "{{ kafka_cluster_id | default('') }}"
         - name: KAFKA_CFG_NODE_ID
           valueFrom:
             fieldRef:
@@ -58,11 +60,22 @@ spec:
           
           echo "Starting Kafka Controller with NODE_ID: $KAFKA_CFG_NODE_ID"
           
-          # Ensure KRaft storage formatted (run once)
+          # Ensure KRaft storage formatted (run once). Controller must have a CLUSTER ID set.
           if [ ! -f /bitnami/kafka/meta.properties ]; then
+            # Copy controller config into /tmp and ensure node.id is present
             cp /opt/kafka/config/server.properties /tmp/server.properties || true
+            sed -i '/^node.id=/d' /tmp/server.properties || true
             echo "node.id=$KAFKA_CFG_NODE_ID" >> /tmp/server.properties
-            /opt/kafka/bin/kafka-storage.sh format -t {{ kafka_cluster_id }} -c /tmp/server.properties || true
+
+            if [ -z "${KAFKA_CLUSTER_ID}" ]; then
+              echo "ERROR: KAFKA_CLUSTER_ID is not set. To initialize a new KRaft cluster run:"
+              echo "  kubectl -n {{ target_namespace }} run --rm -i --restart=Never kafka-init --image={{ kafka_image_repo | default('apache/kafka') }}:{{ kafka_version }} -- /opt/kafka/bin/kafka-storage.sh random-uuid"
+              echo "Then run kafka-storage.sh format -t <CLUSTER_ID> on controller-0 (or set variable kafka_cluster_id in playbook)."
+              exit 1
+            fi
+
+            echo "Formatting KRaft storage on controller with CLUSTER_ID=${KAFKA_CLUSTER_ID}"
+            /opt/kafka/bin/kafka-storage.sh format -t "${KAFKA_CLUSTER_ID}" -c /tmp/server.properties || true
           fi
 
           # Start Kafka (Apache image) with node id override
