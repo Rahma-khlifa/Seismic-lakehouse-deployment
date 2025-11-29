@@ -73,6 +73,9 @@ spec:
             sed -i '/^broker.id=/d' /tmp/server.properties || true
             echo "node.id=$KAFKA_CFG_NODE_ID" >> /tmp/server.properties
             echo "broker.id=$KAFKA_CFG_NODE_ID" >> /tmp/server.properties
+            # Provide controller quorum voters so broker process.roles validation passes
+            echo -n "controller.quorum.voters=" >> /tmp/server.properties
+            echo "{% for i in range(0, controller_count) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}" >> /tmp/server.properties
             echo "---- BEGIN /tmp/server.properties (for debug) ----"
             cat /tmp/server.properties || true
             echo "---- END /tmp/server.properties ----"
