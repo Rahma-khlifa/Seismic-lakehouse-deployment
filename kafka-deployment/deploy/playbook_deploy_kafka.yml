@@ -42,6 +42,7 @@
         KUBECONFIG: "{{ kubeconfig }}"
       when: 
         - controller_exists.rc == 0
+        - controller_pod_status is defined
         - controller_pod_status.stdout == "Running"
 
     - name: Use existing cluster ID if controllers are running
@@ -49,6 +50,8 @@
         kafka_cluster_id: "{{ existing_cluster_id.stdout | trim }}"
       when: 
         - existing_cluster_id is defined
+        - existing_cluster_id is not skipped
+        - existing_cluster_id.rc is defined
         - existing_cluster_id.rc == 0
         - existing_cluster_id.stdout != ""
 
@@ -57,7 +60,7 @@
         path: "{{ cluster_id_file }}"
       delegate_to: localhost
       register: cluster_id_file_stat
-      when: kafka_cluster_id is not defined
+      when: kafka_cluster_id is not defined or kafka_cluster_id == ""
 
     - name: Read cluster ID from file if it exists
       slurp:
@@ -65,27 +68,34 @@
       delegate_to: localhost
       register: cluster_id_content
       when: 
-        - kafka_cluster_id is not defined
+        - kafka_cluster_id is not defined or kafka_cluster_id == ""
+        - cluster_id_file_stat is defined
+        - cluster_id_file_stat.stat is defined
         - cluster_id_file_stat.stat.exists
 
     - name: Set cluster ID from file
       set_fact:
         kafka_cluster_id: "{{ cluster_id_content.content | b64decode | trim }}"
       when: 
-        - kafka_cluster_id is not defined
-        - cluster_id_file_stat.stat.exists
+        - kafka_cluster_id is not defined or kafka_cluster_id == ""
+        - cluster_id_content is defined
+        - cluster_id_content is not skipped
+        - cluster_id_content.content is defined
         - cluster_id_content.content | b64decode | trim != ""
 
     - name: Generate new cluster ID if none exists
       shell: openssl rand -hex 16
       delegate_to: localhost
       register: generated_cluster_id
-      when: kafka_cluster_id is not defined
+      when: kafka_cluster_id is not defined or kafka_cluster_id == ""
 
     - name: Set newly generated cluster ID
       set_fact:
         kafka_cluster_id: "{{ generated_cluster_id.stdout | trim }}"
-      when: kafka_cluster_id is not defined
+      when: 
+        - kafka_cluster_id is not defined or kafka_cluster_id == ""
+        - generated_cluster_id is defined
+        - generated_cluster_id is not skipped
 
     - name: Save cluster ID to file for future use
       copy:
@@ -98,7 +108,7 @@
         msg: |
           ========================================
           Kafka Cluster ID: {{ kafka_cluster_id }}
-          Source: {% if existing_cluster_id is defined and existing_cluster_id.rc == 0 %}Extracted from running controllers{% elif cluster_id_file_stat.stat.exists %}Read from file{% else %}Newly generated{% endif %}
+          Source: {% if existing_cluster_id is defined and existing_cluster_id is not skipped and existing_cluster_id.rc == 0 %}Extracted from running controllers{% elif cluster_id_file_stat is defined and cluster_id_file_stat.stat is defined and cluster_id_file_stat.stat.exists %}Read from file{% else %}Newly generated{% endif %}
           ========================================
 
     - name: Verify cluster ID is set

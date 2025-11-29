@@ -35,12 +35,7 @@ spec:
             fieldRef:
               fieldPath: status.podIP
         - name: KAFKA_CLUSTER_ID
-          value: "{{ kafka_cluster_id | default('') }}"
-        - name: KAFKA_CFG_NODE_ID
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name
-        # Mount generated server.properties from the kafka config ConfigMap and data PV
+          value: "{{ kafka_cluster_id }}"
         volumeMounts:
         - name: kafka-config
           mountPath: /opt/kafka/config/server.properties
@@ -58,31 +53,46 @@ spec:
           # Extract node ID from hostname (kafka-controller-0 -> 0)
           export KAFKA_CFG_NODE_ID=$(echo $HOSTNAME | sed 's/.*-//')
           
-          echo "Starting Kafka Controller with NODE_ID: $KAFKA_CFG_NODE_ID"
+          echo "Starting Kafka Controller with NODE_ID: ${KAFKA_CFG_NODE_ID}"
+          echo "Cluster ID: ${KAFKA_CLUSTER_ID}"
           
-          # Ensure KRaft storage formatted (run once). Controller must have a CLUSTER ID set.
+          # Ensure KRaft storage formatted (run once)
           if [ ! -f /bitnami/kafka/meta.properties ]; then
             # Copy controller config into /tmp and ensure node.id is present
             cp /opt/kafka/config/server.properties /tmp/server.properties || true
             sed -i '/^node.id=/d' /tmp/server.properties || true
-            echo "node.id=$KAFKA_CFG_NODE_ID" >> /tmp/server.properties
+            echo "node.id=${KAFKA_CFG_NODE_ID}" >> /tmp/server.properties
 
             if [ -z "${KAFKA_CLUSTER_ID}" ]; then
-              echo "ERROR: KAFKA_CLUSTER_ID is not set. To initialize a new KRaft cluster run:"
+              echo "ERROR: KAFKA_CLUSTER_ID is not set. Cannot format controller storage."
+              echo "To generate a cluster ID, run:"
               echo "  kubectl -n {{ target_namespace }} run --rm -i --restart=Never kafka-init --image={{ kafka_image_repo | default('apache/kafka') }}:{{ kafka_version }} -- /opt/kafka/bin/kafka-storage.sh random-uuid"
-              echo "Then run kafka-storage.sh format -t <CLUSTER_ID> on controller-0 (or set variable kafka_cluster_id in playbook)."
+              echo "Then set the kafka_cluster_id variable in your Ansible playbook."
               exit 1
             fi
 
             echo "Formatting KRaft storage on controller with CLUSTER_ID=${KAFKA_CLUSTER_ID}"
-            /opt/kafka/bin/kafka-storage.sh format -t "${KAFKA_CLUSTER_ID}" -c /tmp/server.properties || true
+            /opt/kafka/bin/kafka-storage.sh format -t "${KAFKA_CLUSTER_ID}" -c /tmp/server.properties
+            
+            echo "Controller storage formatted successfully."
+            cat /bitnami/kafka/meta.properties
+          else
+            echo "meta.properties already exists, controller storage appears formatted."
+            cat /bitnami/kafka/meta.properties
           fi
 
-          # Start Kafka (Apache image) with node id override
-          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties --override node.id=$KAFKA_CFG_NODE_ID --override advertised.listeners="PLAINTEXT://${HOSTNAME}.{{ kafka_release_name }}-headless.{{ target_namespace }}.svc.cluster.local:9092"
+          # Start Kafka with node id override
+          # Controllers in combined mode advertise on their own headless service
+          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties \
+            --override node.id=${KAFKA_CFG_NODE_ID} \
+            --override advertised.listeners="PLAINTEXT://${HOSTNAME}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9092"
         ports:
         - containerPort: 9093
           name: controller
+        - containerPort: 9092
+          name: broker
+        - containerPort: 9092
+          name: broker
         resources:
           requests:
             memory: "1Gi"
@@ -121,5 +131,6 @@ spec:
           storage: {{ controller_storage_size | default('5Gi') }}
       {% if storage_class_name is defined and storage_class_name != "" %}
       storageClassName: {{ storage_class_name }}
+      {% else %}
+      storageClassName: ""
       {% endif %}
-
