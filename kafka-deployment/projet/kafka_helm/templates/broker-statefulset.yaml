@@ -55,8 +55,8 @@ spec:
           echo "Starting Kafka Broker with NODE_ID: $KAFKA_CFG_NODE_ID"
           echo "Advertised Listeners: $KAFKA_CFG_ADVERTISED_LISTENERS"
           
-          # Start Kafka
-          /opt/bitnami/scripts/kafka/entrypoint.sh /opt/bitnami/scripts/kafka/run.sh
+          # Start Kafka (Apache image)
+          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties
         ports:
         - containerPort: 9092
           name: kafka
