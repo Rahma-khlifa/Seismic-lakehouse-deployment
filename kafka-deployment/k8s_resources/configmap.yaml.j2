@@ -24,7 +24,6 @@ data:
     log.dirs=/bitnami/kafka
     heap.opts=-Xmx1G -Xms1G
     jvm.performance.opts=-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35
-
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -35,10 +34,10 @@ metadata:
     app: {{ kafka_release_name }}
 data:
   server.properties: |
-    # Broker-only configuration (no controller listeners/voters)
+    # Broker-only base configuration (controller details completed in entrypoint)
     process.roles=broker
-    listeners=PLAINTEXT://:9092
-    listener.security.protocol.map=PLAINTEXT:PLAINTEXT
+    # listeners/controller.* will be rewritten in the entrypoint to add CONTROLLER and PLAINTEXT
+    listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
     num.partitions={{ config_values.NUM_PARTITIONS | default('3') }}
     default.replication.factor={{ config_values.DEFAULT_REPLICATION_FACTOR | default('3') }}
     log.retention.hours={{ config_values.LOG_RETENTION_HOURS | default('168') }}
