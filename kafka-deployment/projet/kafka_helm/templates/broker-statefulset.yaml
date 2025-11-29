@@ -63,15 +63,17 @@ spec:
           # Ensure KRaft storage formatted (run once)
           if [ ! -f /bitnami/kafka/meta.properties ]; then
             cp /opt/kafka/config/server.properties /tmp/server.properties || true
-            # Remove any existing broker.id to avoid mismatch
+            # Remove any existing broker.id or process.roles to avoid mismatch
             sed -i '/^broker.id=/d' /tmp/server.properties || true
+            sed -i '/^process.roles=/d' /tmp/server.properties || true
             echo "node.id=$KAFKA_CFG_NODE_ID" >> /tmp/server.properties
             echo "broker.id=$KAFKA_CFG_NODE_ID" >> /tmp/server.properties
+            echo "process.roles=broker" >> /tmp/server.properties
             /opt/kafka/bin/kafka-storage.sh format -t {{ kafka_cluster_id }} -c /tmp/server.properties || true
           fi
 
-          # Start Kafka (Apache image) with node id and broker id overrides
-          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties --override node.id=$KAFKA_CFG_NODE_ID --override broker.id=$KAFKA_CFG_NODE_ID --override advertised.listeners="$KAFKA_CFG_ADVERTISED_LISTENERS"
+          # Start Kafka (Apache image) with node id, broker id and process.roles override
+          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties --override node.id=$KAFKA_CFG_NODE_ID --override broker.id=$KAFKA_CFG_NODE_ID --override process.roles=broker --override advertised.listeners="$KAFKA_CFG_ADVERTISED_LISTENERS"
         ports:
         - containerPort: 9092
           name: kafka
