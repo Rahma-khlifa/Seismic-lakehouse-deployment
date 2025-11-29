@@ -34,6 +34,9 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.podIP
+        # MUST be same for all controllers and brokers in this cluster
+        - name: KAFKA_CLUSTER_ID
+          value: "PUT-YOUR-GENERATED-CLUSTER-ID-HERE"
         volumeMounts:
         - name: kafka-config
           mountPath: /opt/kafka/config/server.properties
@@ -49,56 +52,64 @@ spec:
           set -e
 
           # Extract node ID from hostname (kafka-broker-0 -> 0)
-          # Brokers use node IDs starting from 100 to avoid conflict with controllers
-          BROKER_ID=$(echo $HOSTNAME | sed 's/.*-//')
+          BROKER_ID=$(echo "${HOSTNAME}" | sed 's/.*-//')
           export KAFKA_CFG_NODE_ID=$((100 + BROKER_ID))
 
-          # Set advertised listeners with pod hostname (broker/client traffic only)
+          # Advertised listener for client traffic (no CONTROLLER here)
           export KAFKA_CFG_ADVERTISED_LISTENERS="PLAINTEXT://${HOSTNAME}.kafka-broker-headless.kafka.svc.cluster.local:9092"
 
-          echo "Starting Kafka Broker with NODE_ID: $KAFKA_CFG_NODE_ID"
-          echo "Advertised Listeners: $KAFKA_CFG_ADVERTISED_LISTENERS"
+          echo "Starting Kafka Broker with NODE_ID: ${KAFKA_CFG_NODE_ID}"
+          echo "Advertised Listeners: ${KAFKA_CFG_ADVERTISED_LISTENERS}"
 
-          # Prepare broker-only config in /tmp (controllers are separate)
+          # Prepare broker-only config in /tmp
+          cp /opt/kafka/config/server.properties /tmp/server.properties || true
+
+          # Clean up KRaft fields to ensure consistent config
+          sed -i '/^process.roles=/d' /tmp/server.properties || true
+          sed -i '/^controller.quorum.voters=/d' /tmp/server.properties || true
+          sed -i '/^controller.listener.names=/d' /tmp/server.properties || true
+          sed -i '/^listeners=/d' /tmp/server.properties || true
+          sed -i '/^broker.id=/d' /tmp/server.properties || true
+          sed -i '/^node.id=/d' /tmp/server.properties || true
+
+          # Broker exposes only PLAINTEXT listener
+          echo "listeners=PLAINTEXT://:9092" >> /tmp/server.properties
+
+          # KRaft: controller.listener.names must NOT appear in listeners on broker-only nodes
+          echo "controller.listener.names=CONTROLLER" >> /tmp/server.properties
+
+          # Point broker to controller quorum (controllers listen on CONTROLLER://:9093)
+          printf "controller.quorum.voters=" >> /tmp/server.properties
+          printf "{% for i in range(0, (kafka_kraft_controllers | default(3) | int)) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}\n" >> /tmp/server.properties
+
+          # Ensure broker/node IDs are present and match
+          echo "node.id=${KAFKA_CFG_NODE_ID}" >> /tmp/server.properties
+          echo "broker.id=${KAFKA_CFG_NODE_ID}" >> /tmp/server.properties
+
+          echo "---- BEGIN /tmp/server.properties (for debug) ----"
+          cat /tmp/server.properties || true
+          echo "---- END /tmp/server.properties ----"
+
+          # FORMAT STORAGE ON FIRST START ONLY (creates /bitnami/kafka/meta.properties)
           if [ ! -f /bitnami/kafka/meta.properties ]; then
-            # Copy the mounted broker server.properties into /tmp
-            cp /opt/kafka/config/server.properties /tmp/server.properties || true
-
-            # Clean up any possibly pre-set KRaft fields
-            sed -i '/^process.roles=/d' /tmp/server.properties || true
-            sed -i '/^controller.quorum.voters=/d' /tmp/server.properties || true
-            sed -i '/^controller.listener.names=/d' /tmp/server.properties || true
-            sed -i '/^listeners=/d' /tmp/server.properties || true
-            sed -i '/^broker.id=/d' /tmp/server.properties || true
-            sed -i '/^node.id=/d' /tmp/server.properties || true
-
-            # Broker should only expose a PLAINTEXT listener
-            echo "listeners=PLAINTEXT://:9092" >> /tmp/server.properties
-
-            # KRaft requirement: controller.listener.names must NOT appear in listeners on broker-only nodes
-            # but must match a controller listener name on the controller nodes (e.g. CONTROLLER)
-            echo "controller.listener.names=CONTROLLER" >> /tmp/server.properties
-
-            # Point broker to the controller quorum (controllers actually listen on CONTROLLER://:9093)
-            echo -n "controller.quorum.voters=" >> /tmp/server.properties
-            echo "{% for i in range(0, (kafka_kraft_controllers | default(3) | int)) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}" >> /tmp/server.properties
-
-            # Ensure broker/node IDs are present and match
-            echo "node.id=$KAFKA_CFG_NODE_ID" >> /tmp/server.properties
-            echo "broker.id=$KAFKA_CFG_NODE_ID" >> /tmp/server.properties
-
-            echo "---- BEGIN /tmp/server.properties (for debug) ----"
-            cat /tmp/server.properties || true
-            echo "---- END /tmp/server.properties ----"
-            # Do NOT run kafka-storage.sh format on broker-only nodes
+            if [ -z "${KAFKA_CLUSTER_ID}" ]; then
+              echo "ERROR: KAFKA_CLUSTER_ID is not set but required for KRaft format."
+              exit 1
+            fi
+            echo "Formatting KRaft storage for broker with CLUSTER_ID=${KAFKA_CLUSTER_ID}"
+            /opt/kafka/bin/kafka-storage.sh format \
+              -t "${KAFKA_CLUSTER_ID}" \
+              -c /tmp/server.properties
+          else
+            echo "meta.properties already exists, skipping format."
           fi
 
-          # Start Kafka using the prepared /tmp/server.properties
+          # Start Kafka using prepared /tmp/server.properties
           exec /opt/kafka/bin/kafka-server-start.sh /tmp/server.properties \
-            --override node.id=$KAFKA_CFG_NODE_ID \
-            --override broker.id=$KAFKA_CFG_NODE_ID \
+            --override node.id=${KAFKA_CFG_NODE_ID} \
+            --override broker.id=${KAFKA_CFG_NODE_ID} \
             --override process.roles=broker \
-            --override advertised.listeners="$KAFKA_CFG_ADVERTISED_LISTENERS"
+            --override advertised.listeners="${KAFKA_CFG_ADVERTISED_LISTENERS}"
         ports:
         - containerPort: 9092
           name: kafka
