@@ -78,7 +78,7 @@ spec:
           name: kafka
         resources:
           requests:
-            memory: "1.3Gi"
+            memory: "1Gi"
             cpu: "700m"
           limits:
             memory: "2Gi"
