@@ -101,7 +101,7 @@ spec:
       volumes:
       - name: kafka-config
         configMap:
-          name: {{ kafka_release_name }}-config
+          name: {{ kafka_release_name }}-broker-config
           items:
           - key: server.properties
             path: server.properties
