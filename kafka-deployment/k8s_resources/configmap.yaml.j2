@@ -47,5 +47,5 @@ data:
     transaction.state.log.min.isr={{ config_values.TRANSACTION_STATE_LOG_MIN_ISR | default('2') }}
     offsets.topic.replication.factor={{ config_values.OFFSETS_TOPIC_REPLICATION_FACTOR | default('3') }}
     log.dirs=/bitnami/kafka
-    heap.opts=-Xmx2G -Xms2G
+    heap.opts=-Xmx1G -Xms1G
     jvm.performance.opts=-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35
