@@ -93,23 +93,24 @@ spec:
           cat /tmp/server.properties || true
           echo "---- END /tmp/server.properties ----"
 
-          # Brokers MUST NOT format cluster storage. Wait for controllers to perform one-time formatting.
+          # Format broker storage if not already formatted
           if [ -f /bitnami/kafka/meta.properties ]; then
             echo "meta.properties already exists, broker storage appears formatted."
             cat /bitnami/kafka/meta.properties
           else
-            echo "meta.properties missing — waiting up to 5 minutes for controllers to format the cluster..."
-            for i in $(seq 1 60); do
-              if [ -f /bitnami/kafka/meta.properties ]; then
-                echo "meta.properties detected after $((i * 5))s"
-                cat /bitnami/kafka/meta.properties
-                break
-              fi
-              sleep 5
-            done
-            if [ ! -f /bitnami/kafka/meta.properties ]; then
-              echo "meta.properties still missing after wait. Brokers will continue startup but will likely fail until controllers format the cluster."
+            echo "Broker storage not formatted. Formatting with CLUSTER_ID=${KAFKA_CLUSTER_ID}"
+            
+            if [ -z "${KAFKA_CLUSTER_ID}" ]; then
+              echo "ERROR: KAFKA_CLUSTER_ID is not set. Cannot format broker storage."
+              echo "Please ensure the kafka_cluster_id variable is set in your Ansible playbook."
+              exit 1
             fi
+            
+            # Format broker storage with the cluster ID
+            /opt/kafka/bin/kafka-storage.sh format -t "${KAFKA_CLUSTER_ID}" -c /tmp/server.properties
+            
+            echo "Broker storage formatted successfully."
+            cat /bitnami/kafka/meta.properties
           fi
 
           # Start Kafka using prepared /tmp/server.properties
