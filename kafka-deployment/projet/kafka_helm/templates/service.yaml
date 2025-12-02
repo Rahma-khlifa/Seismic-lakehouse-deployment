@@ -58,3 +58,5 @@ spec:
   selector:
     app: {{ kafka_release_name }}
     role: broker
+
+#giiii
