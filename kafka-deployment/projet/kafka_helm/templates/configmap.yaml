@@ -7,10 +7,10 @@ metadata:
     app: {{ kafka_release_name }}
 data:
   server.properties: |
-    # KRaft controller-only configuration
-    process.roles=controller
-    listener.security.protocol.map=CONTROLLER:PLAINTEXT
-    listeners=CONTROLLER://:9093
+    # KRaft controller configuration (combined mode: controller + broker)
+    process.roles=controller,broker
+    listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+    listeners=CONTROLLER://:9093,PLAINTEXT://:9092
     controller.listener.names=CONTROLLER
     controller.quorum.voters={% for i in range(0, (kafka_kraft_controllers | default(3) | int)) %}{{ i }}@{{ kafka_release_name }}-controller-{{ i }}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093{% if not loop.last %},{% endif %}{% endfor %}
 

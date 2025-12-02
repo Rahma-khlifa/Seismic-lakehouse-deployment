@@ -78,10 +78,8 @@ spec:
             /opt/kafka/bin/kafka-storage.sh format -t "${KAFKA_CLUSTER_ID}" -c /tmp/server.properties || true
           fi
 
-          # Start Kafka (Apache image) with node id override and advertise only CONTROLLER listener
-          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties \
-            --override node.id=$KAFKA_CFG_NODE_ID \
-            --override advertised.listeners="CONTROLLER://${HOSTNAME}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9093"
+          # Start Kafka (Apache image) with node id override
+          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties --override node.id=$KAFKA_CFG_NODE_ID --override advertised.listeners="PLAINTEXT://${HOSTNAME}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9092"
         ports:
         - containerPort: 9093
           name: controller
