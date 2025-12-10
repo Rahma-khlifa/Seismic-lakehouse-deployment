@@ -7,8 +7,8 @@ metadata:
   labels:
     app: minio
 spec:
-  serviceName: minio
-  replicas: 4
+  serviceName: minio  # Must match headless service name
+  replicas: 4  # Must be even number >= 4 for distributed mode
   selector:
     matchLabels:
       app: minio
@@ -21,18 +21,69 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+      initContainers:
+      - name: fix-permissions
+        image: busybox:1.35
+        command:
+        - /bin/sh
+        - -c
+        - |
+          echo "Fixing permissions for MinIO data directory..."
+          chown -R 1000:1000 /data
+          chmod -R 755 /data
+          echo "Permissions fixed successfully"
+          ls -la /data/
+        securityContext:
+          runAsUser: 0  # Run as root to fix permissions
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - minio
+              topologyKey: kubernetes.io/hostname
       containers:
       - name: minio
         image: minio/minio:RELEASE.2024-01-16T16-07-38Z
         command:
         - /bin/bash
         - -c
+        args:
         - |
           set -e
-          echo "Starting MinIO with credentials from env vars..."
-          echo "MINIO_ROOT_USER: \${MINIO_ROOT_USER}"
-          echo "MINIO_ROOT_PASSWORD: (hidden)"
-          exec minio server http://minio-{0...3}.minio.minio.svc.cluster.local/data --console-address ":9001"
+          echo "Starting MinIO distributed mode..."
+          echo "Hostname: $(hostname)"
+          echo "Pod IP: $(hostname -i)"
+          echo "User ID: $(id)"
+
+          # Test write permissions
+          echo "Testing write permissions..."
+          if ! touch /data/test-write 2>/dev/null; then
+            echo "ERROR: Cannot write to /data - permissions issue"
+            ls -la /data/
+            exit 1
+          fi
+          rm -f /data/test-write
+          echo "Write permissions OK"
+
+          # Wait for DNS to be ready
+          for i in {0..3}; do
+            echo "Checking minio-$i.minio.minio.svc.cluster.local..."
+            nslookup minio-$i.minio.minio.svc.cluster.local || echo "DNS not ready for minio-$i"
+          done
+
+          # Start MinIO
+          exec minio server \
+            http://minio-{0...3}.minio.minio.svc.cluster.local/data \
+            --console-address ":9001"
         env:
         - name: MINIO_ROOT_USER
           valueFrom:
@@ -44,22 +95,54 @@ spec:
             secretKeyRef:
               name: minio-credentials
               key: MINIO_ROOT_PASSWORD
+        - name: MINIO_DISTRIBUTED_MODE_ENABLED
+          value: "yes"
+        - name: MINIO_DISTRIBUTED_NODES
+          value: "4"
+        - name: MINIO_SERVER_URL
+          value: "http://minio-api.minio.svc.cluster.local:9000"
+        # Override default file-based credentials to use environment variables
         - name: MINIO_ROOT_USER_FILE
           value: ""
         - name: MINIO_ROOT_PASSWORD_FILE
           value: ""
         ports:
         - containerPort: 9000
+          name: api
         - containerPort: 9001
+          name: console
+        resources:
+          limits:
+            cpu: "300m"
+            memory: "400Mi"
+          requests:
+            cpu: "150m"
+            memory: "200Mi"
         volumeMounts:
         - name: data
           mountPath: /data
+        livenessProbe:
+          httpGet:
+            path: /minio/health/live
+            port: 9000
+          initialDelaySeconds: 120
+          periodSeconds: 20
+          timeoutSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 5
   volumeClaimTemplates:
   - metadata:
       name: data
     spec:
-      accessModes: [ ReadWriteOnce ]
+      accessModes:
+        - ReadWriteOnce
       storageClassName: nfs-minio
       resources:
         requests:
           storage: 10Gi
+          #worked
