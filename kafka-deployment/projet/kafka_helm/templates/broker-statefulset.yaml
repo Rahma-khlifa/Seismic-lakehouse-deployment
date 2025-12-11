@@ -93,28 +93,20 @@ spec:
           cat /tmp/server.properties || true
           echo "---- END /tmp/server.properties ----"
 
-          # Format broker storage if not already formatted
+          # In KRaft mode with separate controllers and brokers:
+          # - Controllers format storage with cluster ID
+          # - Brokers do NOT format storage, they auto-create metadata on first startup
+          # - Brokers join the cluster by connecting to controller.quorum.voters
+          
           if [ -f /bitnami/kafka/meta.properties ]; then
-            echo "meta.properties already exists, broker storage appears formatted."
+            echo "meta.properties exists (from previous run):"
             cat /bitnami/kafka/meta.properties
           else
-            echo "Broker storage not formatted. Formatting with CLUSTER_ID=${KAFKA_CLUSTER_ID}"
-            
-            if [ -z "${KAFKA_CLUSTER_ID}" ]; then
-              echo "ERROR: KAFKA_CLUSTER_ID is not set. Cannot format broker storage."
-              echo "Please ensure the kafka_cluster_id variable is set in your Ansible playbook."
-              exit 1
-            fi
-            
-            # Format broker storage with the cluster ID
-            /opt/kafka/bin/kafka-storage.sh format -t "${KAFKA_CLUSTER_ID}" -c /tmp/server.properties
-            
-            echo "Broker storage formatted successfully."
-            cat /bitnami/kafka/meta.properties
+            echo "No meta.properties found - broker will create it automatically on first connection to controllers"
           fi
 
           # Start Kafka using prepared /tmp/server.properties
-          # Note: process.roles=broker is already in /tmp/server.properties, so we don't override it
+          # Brokers in KRaft mode will auto-join the cluster without pre-formatting
           exec /opt/kafka/bin/kafka-server-start.sh /tmp/server.properties \
             --override node.id=${KAFKA_CFG_NODE_ID} \
             --override broker.id=${KAFKA_CFG_NODE_ID} \
