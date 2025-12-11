@@ -11,7 +11,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 10.25.15.246
+    server: 10.0.0.13
     path: /mnt/nfs_share/kafka-0
     readOnly: false
 ---
@@ -28,7 +28,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 10.25.15.246
+    server: 10.0.0.13
     path: /mnt/nfs_share/kafka-1
     readOnly: false
 ---
@@ -45,7 +45,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 10.25.15.246
+    server: 10.0.0.13
     path: /mnt/nfs_share/kafka-2
     readOnly: false
 ---
@@ -62,7 +62,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 10.25.15.246
+    server: 10.0.0.13
     path: /mnt/nfs_share/kafka-3
     readOnly: false
 ---
@@ -79,7 +79,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 10.25.15.246
+    server: 10.0.0.13
     path: /mnt/nfs_share/kafka-4
     readOnly: false
 ---
@@ -96,7 +96,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 10.25.15.246
+    server: 10.0.0.13
     path: /mnt/nfs_share/kafka-5
     readOnly: false
 ---
@@ -112,6 +112,6 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 10.25.15.246
+    server: 10.0.0.13
     path: /mnt/nfs_share/kafka-6
     readOnly: false
