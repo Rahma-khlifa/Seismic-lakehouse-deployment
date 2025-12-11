@@ -79,8 +79,7 @@ spec:
           fi
 
           # Start Kafka (Apache image) with node id override
-          # Controller-only mode: only advertise CONTROLLER listener
-          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties --override node.id=$KAFKA_CFG_NODE_ID
+          exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties --override node.id=$KAFKA_CFG_NODE_ID --override advertised.listeners="PLAINTEXT://${HOSTNAME}.{{ kafka_release_name }}-controller-headless.{{ target_namespace }}.svc.cluster.local:9092"
         ports:
         - containerPort: 9093
           name: controller
