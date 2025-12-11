@@ -93,24 +93,15 @@ spec:
           cat /tmp/server.properties || true
           echo "---- END /tmp/server.properties ----"
 
-          # Format broker storage if not already formatted
+          # Brokers should NOT format storage in KRaft mode
+          # Only controllers format storage with the cluster ID
+          # Brokers will automatically join the cluster managed by controllers
+          
           if [ -f /bitnami/kafka/meta.properties ]; then
-            echo "meta.properties already exists, broker storage appears formatted."
+            echo "meta.properties exists (from previous run):"
             cat /bitnami/kafka/meta.properties
           else
-            echo "Broker storage not formatted. Formatting with CLUSTER_ID=${KAFKA_CLUSTER_ID}"
-            
-            if [ -z "${KAFKA_CLUSTER_ID}" ]; then
-              echo "ERROR: KAFKA_CLUSTER_ID is not set. Cannot format broker storage."
-              echo "Please ensure the kafka_cluster_id variable is set in your Ansible playbook."
-              exit 1
-            fi
-            
-            # Format broker storage with the cluster ID
-            /opt/kafka/bin/kafka-storage.sh format -t "${KAFKA_CLUSTER_ID}" -c /tmp/server.properties
-            
-            echo "Broker storage formatted successfully."
-            cat /bitnami/kafka/meta.properties
+            echo "No meta.properties found - broker will create it on first startup when joining the controller quorum"
           fi
 
           # Start Kafka using prepared /tmp/server.properties
