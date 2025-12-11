@@ -28,9 +28,16 @@
       run_once: true
       register: render_dir
 
-    - name: Ensure a stable kafka_cluster_id is set on localhost
+    - name: Generate stable cluster ID once
+      command: openssl rand -hex 16
+      delegate_to: localhost
+      run_once: true
+      register: generated_cluster_id
+      changed_when: false
+
+    - name: Set kafka_cluster_id fact with generated value
       set_fact:
-        kafka_cluster_id: "{{ kafka_cluster_id | default(lookup('pipe', 'openssl rand -hex 16')) }}"
+        kafka_cluster_id: "{{ generated_cluster_id.stdout }}"
       delegate_to: localhost
       run_once: true
 
