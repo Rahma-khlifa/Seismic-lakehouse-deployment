@@ -29,9 +29,9 @@ spec:
         - |
           set -e
           echo "Starting MinIO with credentials from env vars..."
-          echo "MINIO_ROOT_USER: \${MINIO_ROOT_USER}"
+          echo "MINIO_ROOT_USER: ${MINIO_ROOT_USER}"
           echo "MINIO_ROOT_PASSWORD: (hidden)"
-          exec minio server http://minio-{0...3}.minio.minio.svc.cluster.local/data --console-address ":9001"
+          exec minio server http://minio-{0...3}.minio.minio.svc.cluster.local:9000/data --console-address ":9001"
         env:
         - name: MINIO_ROOT_USER
           valueFrom:
