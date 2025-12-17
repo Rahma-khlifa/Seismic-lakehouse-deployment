@@ -5,12 +5,50 @@ set -euo pipefail
 # Places: repo/spark-deployment/deploy/run_deploy_spark.sh
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${REPO_ROOT:-$SCRIPT_DIR/..}"
+
+# Determine REPO_ROOT by trying several common candidate locations so this script
+# works when run from CI (where WORKSPACE may point to different checkout layouts)
+candidates=()
+
+# Try WORKSPACE first (Jenkins sets this)
+if [[ -n "${WORKSPACE:-}" ]]; then
+  candidates+=("${WORKSPACE%/}/lakehouse-deployment-ansible/spark-deployment")
+  candidates+=("${WORKSPACE%/}/spark-deployment")
+  candidates+=("${WORKSPACE%/}")
+fi
+
+# Also try locations relative to this script
+candidates+=("$(cd "${SCRIPT_DIR}/.." && pwd)")
+candidates+=("$(cd "${SCRIPT_DIR}/../.." && pwd)")
+candidates+=("$(cd "${SCRIPT_DIR}/../../spark-deployment" && pwd 2>/dev/null || echo '')")
+
+REPO_ROOT=""
+for c in "${candidates[@]}"; do
+  [[ -z "$c" ]] && continue
+  # Prefer candidate that contains BOTH k8s_resources_spark AND inventory directories
+  if [[ -d "$c/k8s_resources_spark" ]] && [[ -d "$c/inventory" ]]; then
+    REPO_ROOT="$c"
+    break
+  fi
+done
+
+# If no candidate matched, fallback to script parent directory
+if [[ -z "$REPO_ROOT" ]]; then
+  REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+  echo "⚠️ Warning: Could not autodetect repo root; using ${REPO_ROOT}"
+  echo "Expected structure: REPO_ROOT/{k8s_resources_spark,inventory,deploy}"
+fi
+
 INVENTORY="${INVENTORY:-$REPO_ROOT/inventory/hosts.ini}"
 PV_PLAYBOOK="${PV_PLAYBOOK:-$REPO_ROOT/k8s_resources_spark/playbook_create_pv.yml}"
 DEPLOY_PLAYBOOK="${DEPLOY_PLAYBOOK:-$REPO_ROOT/deploy/playbook_deploy_spark_job.yml}"
 
-echo "Repository root: $REPO_ROOT"
+echo "🔍 Debug Info:"
+echo "  WORKSPACE=${WORKSPACE:-<not set>}"
+echo "  SCRIPT_DIR=$SCRIPT_DIR"
+echo "  REPO_ROOT=$REPO_ROOT"
+echo "  INVENTORY=$INVENTORY"
+echo ""
 
 function check_file() {
   local f="$1";
@@ -25,19 +63,26 @@ function check_file() {
 
 echo "\n📋 Verifying required files..."
 check_file "$INVENTORY" || exit 1
-check_file "$PV_PLAYBOOK" || exit 1
+check_file "$PV_PLAYBOOK" || {
+  echo "Hint: Expected PV playbook at $PV_PLAYBOOK. If your repository layout is different, set the environment variable PV_PLAYBOOK to the correct path." >&2
+  exit 1
+}
 echo "(Note: the PV playbook also applies the Spark ConfigMap, Secret, Deployment and Service.)"
 
 if check_file "$DEPLOY_PLAYBOOK"; then
   echo "Found optional deploy playbook: $DEPLOY_PLAYBOOK"
 else
-  echo "Optional deploy playbook not found; continuing with PV/Deployment playbook only."
+  echo "Optional deploy playbook not found; continuing with PV/Deployment playbook only. Set RUN_DEPLOY_PLAYBOOK=1 and ensure $DEPLOY_PLAYBOOK exists to enable it."
 fi
 
 echo "\n📡 Step 1: Test Ansible connectivity (ping)..."
-ansible -i "$INVENTORY" all -m ping || {
-  echo "Ansible ping failed. If you prefer direct kubectl apply, re-run with SKIP_ANSIBLE=1";
-}
+if ! command -v ansible >/dev/null 2>&1; then
+  echo "ansible not found in PATH; continuing but Ansible steps will fail if invoked."
+else
+  ansible -i "$INVENTORY" all -m ping || {
+    echo "Ansible ping failed. If you prefer direct kubectl apply, re-run with SKIP_ANSIBLE=1";
+  }
+fi
 
 # If SKIP_ANSIBLE=1 is set, or ansible is not desired, fall back to kubectl apply of the manifests
 if [[ "${SKIP_ANSIBLE:-0}" == "1" ]]; then
