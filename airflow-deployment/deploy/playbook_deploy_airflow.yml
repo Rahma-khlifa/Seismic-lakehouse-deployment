@@ -11,7 +11,7 @@
     - name: Vérifier la configuration Airflow
       debug:
         msg: |
-          🔧 Configuration Apache Airflow:
+           Configuration Apache Airflow:
           - Image: apache/airflow:2.9.0
           - Stockage persistant via PVC
           - Web UI accessible via NodePort
@@ -63,3 +63,4 @@
           Accès Web UI : http://<NodeIP>:30099
           Username: admin
           Password: admin
+
