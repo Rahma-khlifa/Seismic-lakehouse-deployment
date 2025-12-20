@@ -1,4 +1,4 @@
-- name: Créer les ressources Kubernetes pour airflow (Hive Metastore)
+- name: Créer les ressources Kubernetes pour airflow 
   hosts: controlplane
   become: yes
   tasks:
