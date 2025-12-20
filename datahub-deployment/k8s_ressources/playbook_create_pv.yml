@@ -1,0 +1,33 @@
+- name: Créer les ressources Kubernetes pour DataHub (PV/PVC)
+  hosts: controlplane
+  become: yes
+  tasks:
+    - name: Create directory for k8s datahub resources on remote host
+      file:
+        path: /home/vagrant/k8s_resources_datahub
+        state: directory
+        mode: '0755'
+
+    - name: Copy namespace.yaml
+      copy:
+        src: "{{ playbook_dir }}/namespace.yaml"
+        dest: /home/vagrant/k8s_resources_datahub/namespace.yaml
+
+    - name: Copy pv_datahub.yaml
+      copy:
+        src: "{{ playbook_dir }}/pv_datahub.yaml"
+        dest: /home/vagrant/k8s_resources_datahub/pv_datahub.yaml
+
+    - name: Copy pvc_datahub.yaml
+      copy:
+        src: "{{ playbook_dir }}/pvc_datahub.yaml"
+        dest: /home/vagrant/k8s_resources_datahub/pvc_datahub.yaml
+
+    - name: Apply namespace
+      command: kubectl apply -f /home/vagrant/k8s_resources_datahub/namespace.yaml
+
+    - name: Apply PersistentVolume
+      command: kubectl apply -f /home/vagrant/k8s_resources_datahub/pv_datahub.yaml
+
+    - name: Apply PersistentVolumeClaim
+      command: kubectl apply -f /home/vagrant/k8s_resources_datahub/pvc_datahub.yaml

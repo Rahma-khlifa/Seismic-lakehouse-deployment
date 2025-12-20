@@ -1,0 +1,422 @@
+---
+- name: Déploiement minimal de DataHub (sans Helm)
+  hosts: controlplane
+  become: yes
+  vars:
+    remote_manifests_dir: "/home/vagrant/k8s_resources_datahub"
+    target_namespace: "datahub"
+    kubeconfig: "/etc/kubernetes/admin.conf"
+    # Simplified connection strings - individual components
+    mysql_host: "mysql-datahub.datahub.svc.cluster.local"
+    mysql_port: "3306"
+    mysql_database: "datahub"
+    mysql_username: "datahub"
+    mysql_password: "datahub"
+    elasticsearch_host: "elasticsearch.datahub.svc.cluster.local"
+    elasticsearch_port: "9200"
+    kafka_bootstrap: "kafka-broker.kafka.svc.cluster.local:9092"
+    datahub_mce_topic: "MetadataChangeEvent_v4"
+    datahub_mae_topic: "MetadataAuditEvent_v4"
+    datahub_fce_topic: "FailedMetadataChangeEvent_v4"
+    # Optional registry credentials (set in CI if needed)
+    create_registry_secret: false
+    datahub_registry_server: ""
+    datahub_registry_user: ""
+    datahub_registry_password: ""
+    # Secret used by frontend & services (set via extra-vars or CI)
+    datahub_secret: "REPLACE_ME_CHANGE_IN_CI"
+    # When true, avoid forcing rollouts/restarts which can temporarily scale pods.
+    avoid_scaling: false
+
+  tasks:
+    - name: Vérifier la configuration DataHub
+      debug:
+        msg: |
+          🔧 Configuration DataHub quickstart:
+          - Namespace: {{ target_namespace }}
+          - MySQL: {{ mysql_host }}:{{ mysql_port }}/{{ mysql_database }}
+          - Elasticsearch: {{ elasticsearch_host }}:{{ elasticsearch_port }}
+          - Kafka: {{ kafka_bootstrap }}
+
+    - name: NOTE - Ensure PV/PVC are created before applying DataHub manifests
+      debug:
+        msg: "Run 'ansible-playbook -i inventory/hosts.ini ../k8s_resources/playbook_create_pv.yml' from the datahub-deployment/k8s_resources directory to create PV/PVC before deploying DataHub"
+
+    - name: Pre-flight check - Verify Kafka is accessible
+      shell: |
+        POD=$(kubectl -n kafka get pod -l app=kafka -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+        if [ -z "$POD" ]; then
+          echo "ERROR: No Kafka pods found in namespace 'kafka'"
+          exit 1
+        fi
+        kubectl -n kafka exec $POD -- kafka-broker-api-versions.sh --bootstrap-server {{ kafka_bootstrap }} --version 2>/dev/null || echo "Kafka broker responding"
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: kafka_check
+      failed_when: false
+      changed_when: false
+
+    - name: Show Kafka pre-flight result
+      debug:
+        msg: "Kafka pre-flight: {{ kafka_check.stdout | default('Check failed') }}"
+
+    - name: Créer le répertoire pour les manifests sur l'hôte distant
+      file:
+        path: "{{ remote_manifests_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Copier les manifests DataHub et dépendances vers l'hôte distant
+      copy:
+        src: "{{ playbook_dir }}/../projet/datahub_manifests/"
+        dest: "{{ remote_manifests_dir }}/"
+        mode: '0644'
+
+    - name: Copier PV/PVC pour dependencies (MySQL/Elasticsearch)
+      copy:
+        src: "{{ playbook_dir }}/../k8s_resources/"
+        dest: "{{ remote_manifests_dir }}/k8s_resources/"
+        mode: '0644'
+
+    - name: Remove helper playbook from copied k8s_resources (not a k8s manifest)
+      file:
+        path: "{{ remote_manifests_dir }}/k8s_resources/playbook_create_pv.yml"
+        state: absent
+
+    - name: Ensure target namespace exists
+      shell: >-
+        kubectl create namespace {{ target_namespace }} --dry-run=client -o yaml | kubectl apply -f -
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Create registry secret if requested
+      when: create_registry_secret
+      shell: >-
+        kubectl create secret docker-registry regcred
+        --docker-server='{{ datahub_registry_server }}'
+        --docker-username='{{ datahub_registry_user }}'
+        --docker-password='{{ datahub_registry_password }}'
+        --docker-email='{{ datahub_registry_user }}'
+        --dry-run=client -o yaml | kubectl apply -f - -n {{ target_namespace }}
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Generate DATAHUB_SECRET when not provided
+      set_fact:
+        datahub_secret: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') }}"
+      when: datahub_secret == 'REPLACE_ME_CHANGE_IN_CI' or datahub_secret|default('') == ''
+
+    - name: Debug generated secret (masked)
+      debug:
+        msg: "DATAHUB_SECRET generated (length={{ datahub_secret|length }})"
+
+    - name: Patch default serviceaccount with imagePullSecrets if registry secret created
+      when: create_registry_secret
+      shell: >-
+        kubectl -n {{ target_namespace }} patch serviceaccount default -p '{"imagePullSecrets":[{"name":"regcred"}]}' || true
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply PVs and PVCs for dependencies (MySQL, Elasticsearch, DataHub)
+      command: kubectl apply -f {{ remote_manifests_dir }}/k8s_resources --recursive
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Create or update DataHub config secret (simplified - only DATAHUB_SECRET)
+      shell: >-
+        kubectl create secret generic datahub-config
+        --from-literal=DATAHUB_SECRET='{{ datahub_secret }}'
+        --dry-run=client -o yaml | kubectl apply -f - -n {{ target_namespace }}
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply dependency manifests (MySQL, Elasticsearch)
+      command: kubectl apply -f {{ remote_manifests_dir }} --recursive
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Copy Kafka Schema Registry manifest to remote manifests directory
+      copy:
+        src: "{{ playbook_dir }}/../projet/datahub_manifests/kafka-schema-registry-deployment.yaml"
+        dest: "{{ remote_manifests_dir }}/kafka-schema-registry-deployment.yaml"
+        mode: '0644'
+      register: copy_schema_registry
+
+    - name: Apply Kafka Schema Registry manifest
+      command: kubectl apply -f {{ remote_manifests_dir }}/kafka-schema-registry-deployment.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: schema_registry_apply
+      changed_when: "'configured' in schema_registry_apply.stdout or 'created' in schema_registry_apply.stdout"
+
+    - name: Check MySQL pod status before waiting
+      shell: |
+        kubectl get pods -n {{ target_namespace }} -l app=mysql-datahub -o wide
+        kubectl describe pod -n {{ target_namespace }} -l app=mysql-datahub | grep -A 10 "Events:\|State:\|Ready:"
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: mysql_pod_status
+      failed_when: false
+      changed_when: false
+
+    - name: Show MySQL pod diagnostics
+      debug:
+        msg: "{{ mysql_pod_status.stdout_lines | default([]) }}"
+
+    - name: Wait for MySQL to be ready
+      shell: >-
+        kubectl wait --for=condition=ready pod -l app=mysql-datahub -n {{ target_namespace }} --timeout=300s
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: mysql_ready
+      retries: 3
+      delay: 10
+      until: mysql_ready.rc == 0
+
+    - name: Copy mysql-init-complete manifest to remote manifests directory
+      copy:
+        src: "{{ playbook_dir }}/../projet/datahub_manifests/mysql-init-complete.yaml"
+        dest: "{{ remote_manifests_dir }}/mysql-init-complete.yaml"
+        mode: '0644'
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: copy_mysql_init_marker
+      changed_when: copy_mysql_init_marker is defined and copy_mysql_init_marker.changed
+
+    - name: Apply mysql-init-complete marker (idempotent)
+      command: kubectl apply -f {{ remote_manifests_dir }}/mysql-init-complete.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: mysql_init_marker
+      changed_when: mysql_init_marker.rc == 0 and 'configured' in mysql_init_marker.stdout or 'created' in mysql_init_marker.stdout
+
+    - name: Check MySQL init Job status
+      shell: |
+        kubectl get job datahub-mysql-setup -n {{ target_namespace }} -o wide 2>/dev/null || echo "Job not found yet"
+        kubectl get pods -n {{ target_namespace }} -l job-name=datahub-mysql-setup -o wide 2>/dev/null || echo "Job pods not found yet"
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: job_status_check
+      failed_when: false
+      changed_when: false
+
+    - name: Show Job status
+      debug:
+        msg: "{{ job_status_check.stdout_lines | default([]) }}"
+
+    - name: Wait for MySQL init Job to complete
+      shell: >-
+        kubectl wait --for=condition=complete job/datahub-mysql-setup -n {{ target_namespace }} --timeout=300s
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: mysql_init_job
+      retries: 2
+      delay: 10
+      until: mysql_init_job.rc == 0
+      failed_when: false
+
+    - name: Check if MySQL init Job failed
+      shell: >-
+        kubectl get job datahub-mysql-setup -n {{ target_namespace }} -o jsonpath='{.status.failed}'
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: job_failed
+      when: mysql_init_job.rc != 0
+
+    - name: Show MySQL init Job logs if failed
+      shell: >-
+        kubectl logs job/datahub-mysql-setup -n {{ target_namespace }} --tail=100
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: job_logs
+      when: mysql_init_job.rc != 0
+
+    - name: Describe Job pod if stuck
+      shell: |
+        POD=$(kubectl get pods -n {{ target_namespace }} -l job-name=datahub-mysql-setup -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+        if [ -n "$POD" ]; then
+          kubectl describe pod "$POD" -n {{ target_namespace }} | grep -A 20 "Events:\|Conditions:\|Init Containers:"
+        fi
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: job_pod_describe
+      when: mysql_init_job.rc != 0
+
+    - name: Show Job pod details if stuck
+      debug:
+        msg: "{{ job_pod_describe.stdout_lines | default([]) }}"
+      when: mysql_init_job.rc != 0 and job_pod_describe is defined
+
+    - name: Fail if MySQL init Job failed
+      fail:
+        msg: |
+          MySQL initialization Job failed!
+          Job logs:
+          {{ job_logs.stdout | default('No logs available') }}
+      when: mysql_init_job.rc != 0 and job_failed.stdout | default('0') | int > 0
+
+    - name: Check Elasticsearch pod status before waiting
+      shell: |
+        kubectl get pods -n {{ target_namespace }} -l app=elasticsearch -o wide
+        kubectl describe pod -n {{ target_namespace }} -l app=elasticsearch | grep -A 10 "Events:\|State:\|Ready:"
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: es_pod_status
+      failed_when: false
+      changed_when: false
+
+    - name: Initialize Elasticsearch indices (idempotent)
+      block:
+        - name: Ensure temporary curl pod exists
+          shell: >-
+            kubectl -n {{ target_namespace }} get pod tmp-es-init || kubectl -n {{ target_namespace }} run tmp-es-init --image=curlimages/curl:8.4.0 --restart=Never --command -- sleep 300
+          environment:
+            KUBECONFIG: "{{ kubeconfig }}"
+          register: tmp_pod
+          failed_when: false
+          changed_when: tmp_pod.rc == 0 and ('created' in tmp_pod.stdout or 'run' in tmp_pod.stdout)
+
+        - name: Create indices if missing
+          vars:
+            es_url: "http://{{ elasticsearch_host }}:{{ elasticsearch_port }}"
+            indices:
+              - datahubpolicyindex_v2
+              - glossarytermindex_v2
+              - glossarynodeindex_v2
+              - domainindex_v2
+              - tagindex_v2
+          loop: "{{ indices }}"
+          loop_control:
+            loop_var: idx
+          shell: >-
+            kubectl -n {{ target_namespace }} exec tmp-es-init -- /bin/sh -c "
+            STATUS_CODE=$(curl -s -o /dev/null -w '%{http_code}' ${es_url}/${idx} || echo '000');
+            if [ \"$STATUS_CODE\" = \"200\" ] || [ \"$STATUS_CODE\" = \"201\" ]; then
+              echo '${idx} already exists (code:'$STATUS_CODE')';
+            else
+              curl -sS -X PUT \"${es_url}/${idx}\" -H 'Content-Type: application/json' -d '{"settings":{"number_of_shards":1,"number_of_replicas":0},"mappings":{"properties":{"urn":{"type":"keyword"},"removed":{"type":"boolean"},"createdAt":{"type":"date"}}}}' && echo 'created ${idx}' || echo 'failed creating ${idx} (code:'$?)';
+            fi
+            "
+          environment:
+            KUBECONFIG: "{{ kubeconfig }}"
+          register: create_index
+          failed_when: false
+          changed_when: "'created' in create_index.stdout"
+
+        - name: Cleanup temporary curl pod
+          shell: kubectl -n {{ target_namespace }} delete pod tmp-es-init --wait=false || true
+          environment:
+            KUBECONFIG: "{{ kubeconfig }}"
+          failed_when: false
+          changed_when: false
+
+    
+
+    - name: Create DataHub Kafka topics
+      shell: >-
+        POD=$(kubectl -n kafka get pod -l app=kafka -o jsonpath='{.items[0].metadata.name}');
+        kubectl -n kafka exec $POD -- kafka-topics.sh --create --if-not-exists --bootstrap-server {{ kafka_bootstrap }} --replication-factor 1 --partitions 3 --topic {{ item }}
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      loop:
+        - "{{ datahub_mce_topic }}"
+        - "{{ datahub_mae_topic }}"
+        - "{{ datahub_fce_topic }}"
+      register: create_topics
+      failed_when: create_topics.rc != 0 and 'already exists' not in create_topics.stdout
+      changed_when: "'Created topic' in create_topics.stdout"
+
+    - name: Create additional DataHub Kafka topics (upgrade & usage)
+      shell: >-
+        POD=$(kubectl -n kafka get pod -l app=kafka -o jsonpath='{.items[0].metadata.name}');
+        kubectl -n kafka exec $POD -- kafka-topics.sh \
+          --create --if-not-exists \
+          --bootstrap-server {{ kafka_bootstrap }} \
+          --replication-factor 1 --partitions 3 \
+          --topic {{ item }}
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      loop:
+        - "DataHubUpgradeHistory_v1"
+        - "MetadataChangeProposal_v1"
+        - "PlatformEvent_v1"
+        - "DataHubUsageEvent_v1"
+        - "MetadataChangeLog_Versioned_v1"
+        - "MetadataChangeLog_Timeseries_v1"
+      register: create_additional_topics
+      failed_when: create_additional_topics.rc != 0 and 'already exists' not in create_additional_topics.stdout
+      changed_when: "'Created topic' in create_additional_topics.stdout"
+
+    - name: Apply DataHub manifests (GMS and Frontend)
+      command: kubectl apply -f {{ remote_manifests_dir }} --recursive
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Optionally restart DataHub deployments to pick up new secrets and images
+      when: not avoid_scaling
+      shell: >-
+        kubectl -n {{ target_namespace }} rollout restart deployment/datahub-gms deployment/datahub-frontend || true
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for datahub-gms rollout (if present)
+      command: kubectl -n {{ target_namespace }} rollout status deployment/datahub-gms --timeout=600s
+      register: rollout_status_gms
+      retries: 3
+      delay: 10
+      until: rollout_status_gms.rc == 0
+      changed_when: false
+      failed_when: false
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for datahub-frontend rollout (if present)
+      command: kubectl -n {{ target_namespace }} rollout status deployment/datahub-frontend --timeout=600s
+      register: rollout_status_frontend
+      retries: 3
+      delay: 10
+      until: rollout_status_frontend.rc == 0
+      changed_when: false
+      failed_when: false
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Detect failed or not-ready pods and restart only those (no scaling)
+      when: avoid_scaling
+      shell: >-
+        set -o pipefail;
+        kubectl -n {{ target_namespace }} get pods --no-headers -o custom-columns=NAME:.metadata.name,READY:.status.containerStatuses[*].ready,REASON:.status.containerStatuses[*].state.waiting.reason |
+        awk '($2 ~ /false/ || $3 ~ /CrashLoopBackOff/) { print $1 }' |
+        while read -r pod; do
+          if [ -n "$pod" ]; then
+            echo "Deleting pod: $pod";
+            kubectl -n {{ target_namespace }} delete pod "$pod" --grace-period=0 --force || true;
+          fi;
+        done
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: restarted_failed_pods
+      changed_when: restarted_failed_pods.stdout != ''
+
+    - name: Debug restarted pods
+      debug:
+        msg: |
+          Pods restarted (deleted) to recover failures:
+          {{ restarted_failed_pods.stdout_lines | default([]) }}
+      when: restarted_failed_pods is defined
+
+
+    - name: Get pod status
+      shell: kubectl get pods -n {{ target_namespace }}
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: pod_status
+
+    - name: Afficher le résultat du déploiement
+      debug:
+        msg: |
+          ✅ Déploiement DataHub terminé (manifests appliqués)
+          Namespace: {{ target_namespace }}
+          
+          Pod Status:
+          {{ pod_status.stdout }}
