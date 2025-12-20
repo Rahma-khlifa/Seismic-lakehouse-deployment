@@ -1,0 +1,64 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-datahub
+  namespace: datahub
+spec:
+  ports:
+    - port: 3306
+      targetPort: 3306
+  selector:
+    app: mysql-datahub
+  type: NodePort
+  ports:
+    - port: 3306
+      targetPort: 3306
+      nodePort: 30306
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-datahub
+  namespace: datahub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql-datahub
+  template:
+    metadata:
+      labels:
+        app: mysql-datahub
+    spec:
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: mysql
+          image: docker.io/library/mysql:5.7
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: "datahub"
+            - name: MYSQL_DATABASE
+              value: "datahub"
+            - name: MYSQL_USER
+              value: "datahub"
+            - name: MYSQL_PASSWORD
+              value: "datahub"
+          ports:
+            - containerPort: 3306
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "250Mi"
+            limits:
+              cpu: "400m"
+              memory: "500Mi"
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: mysql-data
+          persistentVolumeClaim:
+            claimName: pvc-mysql

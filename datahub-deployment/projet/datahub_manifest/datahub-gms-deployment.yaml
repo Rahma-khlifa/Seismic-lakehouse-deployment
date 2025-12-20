@@ -1,0 +1,194 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: datahub-gms
+  namespace: datahub
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  strategy:
+    type: Recreate  # Ensures clean startup
+  selector:
+    matchLabels:
+      app: datahub-gms
+  template:
+    metadata:
+      labels:
+        app: datahub-gms
+    spec:
+      initContainers:
+        - name: wait-for-mysql
+          image: docker.io/library/mysql:5.7
+          imagePullPolicy: IfNotPresent
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              set -e
+              echo "Waiting for MySQL and checking schema..."
+              MAX_RETRIES=60
+              RETRY_COUNT=0
+              until mysql -h mysql-datahub.datahub.svc.cluster.local -u datahub -pdatahub -e "SELECT 1" >/dev/null 2>&1; do
+                RETRY_COUNT=$((RETRY_COUNT+1))
+                if [ $RETRY_COUNT -ge $MAX_RETRIES ]; then
+                  echo "ERROR: MySQL connection timeout"
+                  exit 1
+                fi
+                echo "Waiting for MySQL... ($RETRY_COUNT/$MAX_RETRIES)"
+                sleep 2
+              done
+              echo "✓ MySQL is accessible"
+              RETRY_COUNT=0
+              until mysql -h mysql-datahub.datahub.svc.cluster.local -u datahub -pdatahub datahub \
+                    -e "SELECT 1 FROM metadata_aspect_v2 LIMIT 1;" >/dev/null 2>&1; do
+                RETRY_COUNT=$((RETRY_COUNT+1))
+                if [ $RETRY_COUNT -ge $MAX_RETRIES ]; then
+                  echo "ERROR: Required tables not found. Please run mysql-init job first."
+                  exit 1
+                fi
+                echo "Waiting for database schema... ($RETRY_COUNT/$MAX_RETRIES)"
+                sleep 3
+              done
+              echo "✓ Database schema is ready!"
+        - name: wait-for-elasticsearch
+          image: docker.io/curlimages/curl:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - "/bin/sh"
+            - "-c"
+            - |
+              echo "Waiting for Elasticsearch..."
+              until curl -s http://elasticsearch.datahub.svc.cluster.local:9200/_cluster/health | grep -q '"status":"green\|yellow"'; do
+                echo "Elasticsearch not ready, waiting..."
+                sleep 5
+              done
+              echo "✓ Elasticsearch is ready!"
+        - name: wait-for-kafka
+          image: docker.io/confluentinc/cp-kafka:7.0.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              echo "Waiting for Kafka..."
+              until kafka-broker-api-versions --bootstrap-server kafka-broker.kafka.svc.cluster.local:9092 2>/dev/null; do
+                echo "Kafka not ready, waiting..."
+                sleep 5
+              done
+              echo "✓ Kafka is ready!"
+
+      containers:
+        - name: datahub-gms
+          image: acryldata/datahub-gms:head
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            # Database Configuration
+            - name: EBEAN_DATASOURCE_USERNAME
+              value: "datahub"
+            - name: EBEAN_DATASOURCE_PASSWORD
+              value: "datahub"
+            - name: EBEAN_DATASOURCE_HOST
+              value: "mysql-datahub.datahub.svc.cluster.local:3306"
+            - name: EBEAN_DATASOURCE_URL
+              value: "jdbc:mysql://mysql-datahub.datahub.svc.cluster.local:3306/datahub?verifyServerCertificate=false&useSSL=true&useUnicode=yes&characterEncoding=UTF-8&enabledTLSProtocols=TLSv1.2"
+            - name: EBEAN_DATASOURCE_DRIVER
+              value: "com.mysql.jdbc.Driver"
+
+            # Kafka Configuration
+            - name: KAFKA_BOOTSTRAP_SERVER
+              value: "kafka-broker.kafka.svc.cluster.local:9092"
+            - name: KAFKA_SCHEMAREGISTRY_URL
+              value: "http://kafka-schema-registry.kafka.svc.cluster.local:8081"
+
+            # Elasticsearch Configuration
+            - name: ELASTICSEARCH_HOST
+              value: "elasticsearch.datahub.svc.cluster.local"
+            - name: ELASTICSEARCH_PORT
+              value: "9200"
+            - name: SKIP_ELASTICSEARCH_CHECK
+              value: "false"
+
+            # Search Client Shim - **REQUIRED!**
+            - name: ELASTICSEARCH_SHIM_ENABLED
+              value: "true"
+            - name: ELASTICSEARCH_SHIM_ENGINE_TYPE
+              value: "AUTO_DETECT"
+            - name: ELASTICSEARCH_SHIM_AUTO_DETECT
+              value: "true"
+
+            # DataHub Configuration (no change)
+            - name: GRAPH_SERVICE_IMPL
+              value: "elasticsearch"
+            - name: ENTITY_REGISTRY_CONFIG_PATH
+              value: "/datahub/datahub-gms/resources/entity-registry.yml"
+            - name: DATAHUB_GMS_PORT
+              value: "8080"
+            - name: GMS_PORT
+              value: "8080"
+            - name: METADATA_SERVICE_AUTH_ENABLED
+              value: "false"
+            - name: DATAHUB_ANALYTICS_ENABLED
+              value: "true"
+            - name: JAVA_OPTS
+              value: "-Xms512m -Xmx1024m -Dhttp.port=8080"
+            - name: BOOTSTRAP_SYSTEM_UPDATE_WAIT_FOR_SYSTEM_UPDATE
+              value: "false"
+
+            - name: DATAHUB_GMS_S3_ENABLED
+              value: "false"
+            - name: DATAHUB_GMS_S3_BROWSER_ENABLED
+              value: "false"
+
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 180
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "500Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datahub-gms
+  namespace: datahub
+spec:
+  selector:
+    app: datahub-gms
+  type: NodePort
+  ports:
+    - protocol: TCP
+      port: 8080
+      targetPort: 8080
+      nodePort: 30080

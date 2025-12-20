@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-schema-registry
+  namespace: kafka
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka-schema-registry
+  template:
+    metadata:
+      labels:
+        app: kafka-schema-registry
+    spec:
+      containers:
+        - name: schema-registry
+          image: confluentinc/cp-schema-registry:7.0.1
+          ports:
+            - containerPort: 8081
+              name: schema-registry
+          env:
+            - name: SCHEMA_REGISTRY_HOST_NAME
+              value: "kafka-schema-registry"
+            - name: SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS
+              value: "kafka-broker.kafka.svc.cluster.local:9092"
+            - name: SCHEMA_REGISTRY_LISTENERS
+              value: "http://0.0.0.0:8081"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "200"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-schema-registry
+  namespace: kafka
+spec:
+  selector:
+    app: kafka-schema-registry
+  ports:
+    - protocol: TCP
+      port: 8081
+      targetPort: 8081
+      name: schema-registry
+  type: ClusterIP

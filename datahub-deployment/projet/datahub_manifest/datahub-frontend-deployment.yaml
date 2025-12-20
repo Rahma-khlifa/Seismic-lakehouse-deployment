@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: datahub-frontend
+  namespace: datahub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: datahub-frontend
+  template:
+    metadata:
+      labels:
+        app: datahub-frontend
+    spec:
+      containers:
+        - name: datahub-frontend
+          image: acryldata/datahub-frontend-react:head
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 9002
+          env:
+            - name: DATAHUB_GMS_HOST
+              value: "datahub-gms.datahub.svc.cluster.local"
+            - name: DATAHUB_GMS_PORT
+              value: "8080"
+            - name: DATAHUB_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-config
+                  key: DATAHUB_SECRET
+            - name: DATAHUB_APP_VERSION
+              value: "1.0"
+            - name: DATAHUB_PLAY_MEM_BUFFER_SIZE
+              value: "10MB"
+            - name: JAVA_OPTS
+              value: "-Xms256m -Xmx512m -Dhttp.port=9002 -Dconfig.file=datahub-frontend/conf/application.conf -Djava.security.auth.login.config=datahub-frontend/conf/jaas.conf -Dlogback.configurationFile=datahub-frontend/conf/logback.xml -Dlogback.debug=false -Dpidfile.path=/dev/null"
+            - name: KAFKA_BOOTSTRAP_SERVER
+              value: "kafka-broker.kafka.svc.cluster.local:9092"
+            - name: DATAHUB_ANALYTICS_ENABLED
+              value: "true"
+            - name: ELASTIC_CLIENT_HOST
+              value: "elasticsearch.datahub.svc.cluster.local"
+            - name: ELASTIC_CLIENT_PORT
+              value: "9200"
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "256Mi"
+            limits:
+              cpu: "300m"
+              memory: "512Mi"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datahub-frontend
+  namespace: datahub
+spec:
+  selector:
+    app: datahub-frontend
+  type: NodePort
+  ports:
+    - protocol: TCP
+      port: 9002
+      targetPort: 9002
+      nodePort: 30092

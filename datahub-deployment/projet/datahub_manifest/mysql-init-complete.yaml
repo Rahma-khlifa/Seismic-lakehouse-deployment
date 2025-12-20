@@ -1,0 +1,141 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-init-complete
+  namespace: datahub
+  labels:
+    app: mysql-datahub
+data:
+  note: "This marker configmap indicates that MySQL initialization has been completed. Managed by playbook_deploy_datahub.yml"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: datahub-mysql-init-sql
+  namespace: datahub
+data:
+  init.sql: |
+    -- DataHub MySQL Schema - Complete Initialization
+    USE datahub;
+    
+    -- Main metadata storage table
+    CREATE TABLE IF NOT EXISTS metadata_aspect_v2 (
+      urn VARCHAR(500) NOT NULL,
+      aspect VARCHAR(200) NOT NULL,
+      version BIGINT NOT NULL,
+      metadata LONGTEXT NOT NULL,
+      systemMetadata LONGTEXT,
+      createdOn TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      createdBy VARCHAR(255) NOT NULL,
+      createdFor VARCHAR(255),
+      PRIMARY KEY (urn, aspect, version),
+      INDEX timeIndex (createdOn)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+    
+    -- Metadata index table for search
+    CREATE TABLE IF NOT EXISTS metadata_index (
+      id BIGINT NOT NULL AUTO_INCREMENT,
+      urn VARCHAR(500) NOT NULL,
+      aspect VARCHAR(200) NOT NULL,
+      path VARCHAR(200) NOT NULL,
+      longVal BIGINT,
+      stringVal VARCHAR(500),
+      doubleVal DOUBLE,
+      PRIMARY KEY (id),
+      INDEX urn_aspect_index (urn, aspect),
+      INDEX aspect_index (aspect),
+      INDEX path_index (path)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+    
+    -- Aspect version table
+    CREATE TABLE IF NOT EXISTS aspect_version (
+      urn VARCHAR(500) NOT NULL,
+      aspect VARCHAR(200) NOT NULL,
+      version BIGINT NOT NULL,
+      PRIMARY KEY (urn, aspect)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+    
+    SELECT 'DataHub MySQL schema initialized successfully' as status;
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: datahub-mysql-setup
+  namespace: datahub
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: datahub-mysql-setup
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: mysql-setup
+          image: docker.io/library/mysql:5.7
+          imagePullPolicy: IfNotPresent
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              set -e
+              
+              echo "=========================================="
+              echo "DataHub MySQL Setup Job"
+              echo "=========================================="
+              
+              # Wait for MySQL to be ready
+              echo "Waiting for MySQL to be ready..."
+              MAX_RETRIES=30
+              RETRY_COUNT=0
+              
+              until mysql -h mysql-datahub.datahub.svc.cluster.local -u datahub -pdatahub -e "SELECT 1" >/dev/null 2>&1; do
+                RETRY_COUNT=$((RETRY_COUNT+1))
+                if [ $RETRY_COUNT -ge $MAX_RETRIES ]; then
+                  echo "ERROR: MySQL did not become ready in time"
+                  exit 1
+                fi
+                echo "Attempt $RETRY_COUNT/$MAX_RETRIES - MySQL not ready yet, waiting..."
+                sleep 5
+              done
+              
+              echo "✓ MySQL is ready!"
+              
+              # Check if tables already exist
+              echo "Checking existing tables..."
+              EXISTING_TABLES=$(mysql -h mysql-datahub.datahub.svc.cluster.local -u datahub -pdatahub datahub -e "SHOW TABLES;" 2>/dev/null | grep -c "metadata_aspect_v2" || true)
+              
+              if [ "$EXISTING_TABLES" -gt 0 ]; then
+                echo "✓ Tables already exist, skipping initialization"
+                exit 0
+              fi
+              
+              # Initialize schema
+              echo "Initializing DataHub schema..."
+              mysql -h mysql-datahub.datahub.svc.cluster.local -u datahub -pdatahub datahub < /scripts/init.sql
+              
+              if [ $? -eq 0 ]; then
+                echo "✓ Schema initialization completed successfully!"
+                
+                # Verify tables were created
+                echo "Verifying tables..."
+                mysql -h mysql-datahub.datahub.svc.cluster.local -u datahub -pdatahub datahub -e "SHOW TABLES;"
+                
+                echo "=========================================="
+                echo "Setup completed successfully!"
+                echo "=========================================="
+              else
+                echo "ERROR: Schema initialization failed"
+                exit 1
+              fi
+          volumeMounts:
+            - name: init-scripts
+              mountPath: /scripts
+      volumes:
+        - name: init-scripts
+          configMap:
+            name: datahub-mysql-init-sql
+---
+# Note: Elasticsearch indices (datahubpolicyindex_v2, glossarytermindex_v2, glossarynodeindex_v2)
+# are initialized separately via the init-datahub-indices.sh script during deployment
