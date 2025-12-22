@@ -1,0 +1,72 @@
+require "yaml"
+vagrant_root = File.dirname(File.expand_path(__FILE__))
+settings = YAML.load_file "#{vagrant_root}/settings.yaml"
+
+# Définition des IPs fixes avec masque /22
+NODES = {
+  "controlplane" => "10.25.15.240",
+  "node01" => "10.25.15.241",
+  "node02" => "10.25.15.242",
+  "node03" => "10.25.15.243",
+  "node04" => "10.25.15.244"
+}
+
+# Interface Wi-Fi pour le bridge
+BRIDGE_INTERFACE = "Intel(R) Wi-Fi 6 AX201 160MHz"
+NETMASK = "255.255.252.0"  # /22
+
+Vagrant.configure("2") do |config|
+  # Choix du box
+  if `uname -m`.strip == "aarch64"
+    config.vm.box = settings["software"]["box"] + "-arm64"
+  else
+    config.vm.box = settings["software"]["box"]
+  end
+
+  # MASTER NODE — uniquement sur PC1
+  if File.exist?("PC1.flag") && NODES.key?("controlplane")
+    config.vm.define "controlplane" do |master|
+      master.vm.hostname = "controlplane"
+      master.vm.network "public_network", 
+        ip: NODES["controlplane"], 
+        netmask: NETMASK,
+        bridge: BRIDGE_INTERFACE
+      master.vm.provider "virtualbox" do |vb|
+        vb.memory = settings["nodes"]["control"]["memory"]
+        vb.cpus = settings["nodes"]["control"]["cpu"]
+      end
+      master.vm.provision "shell", path: "scripts/common.sh"
+      master.vm.provision "shell",
+        env: {
+          "CALICO_VERSION" => settings["software"]["calico"],
+          "CONTROL_IP" => NODES["controlplane"],
+          "POD_CIDR" => settings["network"]["pod_cidr"],
+          "SERVICE_CIDR" => settings["network"]["service_cidr"]
+        },
+        path: "scripts/master.sh"
+    end
+  end
+
+  # WORKER NODES
+  workers = ["node01", "node02", "node03", "node04"]
+
+  workers.each do |node_name|
+    if (File.exist?("PC1.flag") && ["node01","node02"].include?(node_name)) ||
+       (File.exist?("PC2.flag") && ["node03","node04"].include?(node_name))
+
+      config.vm.define node_name do |node|
+        node.vm.hostname = node_name
+        node.vm.network "public_network", 
+          ip: NODES[node_name], 
+          netmask: NETMASK,
+          bridge: BRIDGE_INTERFACE
+        node.vm.provider "virtualbox" do |vb|
+          vb.memory = settings["nodes"]["workers"]["memory"]
+          vb.cpus = settings["nodes"]["workers"]["cpu"]
+        end
+        node.vm.provision "shell", path: "scripts/common.sh"
+        node.vm.provision "shell", path: "scripts/node.sh"
+      end
+    end
+  end
+end
